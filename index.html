@@ -5217,22 +5217,22 @@
     if (d.type === "length") {
       const dx = bx - ax, dy = by - ay, Ld = Math.hypot(dx, dy) || 1;
       const ux = dx / Ld, uy = dy / Ld, nx = -uy, ny = ux, off = d.offset ?? 24;
-      return {
-        kind: "linear",
+      return linearDimHandleGeom(
+        { x: ax + nx * off, y: ay + ny * off },
+        { x: bx + nx * off, y: by + ny * off },
         nx,
         ny,
         off,
-        p1: { x: ax + nx * off, y: ay + ny * off },
-        p2: { x: bx + nx * off, y: by + ny * off }
-      };
+        labelWidth
+      );
     }
     if (d.type === "horizontal") {
       const off = d.offset ?? 24, dimY = ay - off;
-      return { kind: "linear", nx: 0, ny: -1, off, p1: { x: ax, y: dimY }, p2: { x: bx, y: dimY } };
+      return linearDimHandleGeom({ x: ax, y: dimY }, { x: bx, y: dimY }, 0, -1, off, labelWidth);
     }
     if (d.type === "vertical") {
       const off = d.offset ?? 24, dimX = ax + off;
-      return { kind: "linear", nx: 1, ny: 0, off, p1: { x: dimX, y: ay }, p2: { x: dimX, y: by } };
+      return linearDimHandleGeom({ x: dimX, y: ay }, { x: dimX, y: by }, 1, 0, off, labelWidth);
     }
     if (d.type === "angle" || d.type === "anglev" || d.type === "angle2") {
       let cx2 = ax, cy = ay;
@@ -5283,15 +5283,46 @@
     }
     return null;
   }
+  function linearDimLayout(len, nx, ny, textW, hl = 8) {
+    return {
+      outside: len < 3 * hl,
+      stub: hl + 6,
+      lift: len < textW + 2 * hl + 4 ? Math.abs(nx) * textW / 2 + Math.abs(ny) * 8 + 6 : 0
+    };
+  }
+  function linearDimHandleGeom(p1, p2, nx, ny, off, labelWidth) {
+    const dx = p2.x - p1.x, dy = p2.y - p1.y, len = Math.hypot(dx, dy);
+    const ux = len ? dx / len : Math.abs(ny), uy = len ? dy / len : Math.abs(nx);
+    const sign = off < 0 ? -1 : 1;
+    const { outside, stub, lift } = linearDimLayout(len, nx, ny, labelWidth);
+    return {
+      kind: "linear",
+      nx,
+      ny,
+      off,
+      p1,
+      p2,
+      ux,
+      uy,
+      outsideHeads: outside,
+      lineStart: outside ? { x: p1.x - ux * stub, y: p1.y - uy * stub } : p1,
+      lineEnd: outside ? { x: p2.x + ux * stub, y: p2.y + uy * stub } : p2,
+      label: { x: (p1.x + p2.x) / 2 + nx * sign * lift, y: (p1.y + p2.y) / 2 + ny * sign * lift, rotation: 0 }
+    };
+  }
   function dimHandleDistance(g, sx, sy, labelWidth = 0) {
     if (!g) return Infinity;
-    if (g.kind === "linear") return segDist(sx, sy, g.p1.x, g.p1.y, g.p2.x, g.p2.y);
-    const dx = sx - g.cx, dy = sy - g.cy;
-    const sign = Math.sign(g.sweep) || 1, pad = g.arcPad ?? 0;
-    const a0 = g.a0 - sign * pad, sweep = g.sweep + sign * 2 * pad;
-    const relative = (sign * (Math.atan2(dy, dx) - a0) % TAU2 + TAU2) % TAU2;
-    const onSweep = relative <= Math.abs(sweep);
-    let distance = onSweep ? Math.abs(Math.hypot(dx, dy) - g.r) : Math.min(...[a0, a0 + sweep].map((a) => Math.hypot(dx - g.r * Math.cos(a), dy - g.r * Math.sin(a))));
+    let distance;
+    if (g.kind === "linear") {
+      distance = segDist(sx, sy, g.lineStart.x, g.lineStart.y, g.lineEnd.x, g.lineEnd.y);
+    } else {
+      const dx = sx - g.cx, dy = sy - g.cy;
+      const sign = Math.sign(g.sweep) || 1, pad = g.arcPad ?? 0;
+      const a0 = g.a0 - sign * pad, sweep = g.sweep + sign * 2 * pad;
+      const relative = (sign * (Math.atan2(dy, dx) - a0) % TAU2 + TAU2) % TAU2;
+      const onSweep = relative <= Math.abs(sweep);
+      distance = onSweep ? Math.abs(Math.hypot(dx, dy) - g.r) : Math.min(...[a0, a0 + sweep].map((a) => Math.hypot(dx - g.r * Math.cos(a), dy - g.r * Math.sin(a))));
+    }
     if (labelWidth > 0 && g.label) {
       const c = Math.cos(g.label.rotation ?? 0), s = Math.sin(g.label.rotation ?? 0);
       const lx = sx - g.label.x, ly = sy - g.label.y;
@@ -6398,7 +6429,7 @@
     }
   }
 
-  var { useState, useRef, useEffect, useMemo, useCallback, memo } = React;
+  var { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback, memo } = React;
 
   // ============================================================================
   //  THEME
@@ -6737,6 +6768,8 @@
       const list = listRef.current;
       if (!open2 || !list) return;
       const fit = () => {
+        const wrap3 = wrapRef.current, head = wrap3?.closest("header");
+        if (head) list.style.top = `${head.getBoundingClientRect().bottom - wrap3.getBoundingClientRect().top - 1}px`;
         list.style.maxHeight = "";
         list.style.overflowY = "";
         const r = list.getBoundingClientRect(), room = window.innerHeight - 8 - r.top;
@@ -6816,69 +6849,63 @@
       if (e.key === "Enter") settle();
     } };
   }
-  function useDocHistory({ values, snapshot, apply, delay = 400, limit = 80 }) {
-    const h = useRef({ past: [], future: [], base: null, baseVals: null, quietUntil: 0 });
+  function useDocHistory({ values, snapshot, apply, limit = 80 }) {
+    const h = useRef({ past: [], future: [], base: null, values: null, group: null, restoring: false });
     const [, setTick] = useState(0);
-    const valsRef = useRef(values), snapRef = useRef(snapshot), applyRef = useRef(apply);
-    valsRef.current = values;
-    snapRef.current = snapshot;
-    applyRef.current = apply;
-    const same = (a, b) => !!a && a.length === b.length && a.every((v, i) => Object.is(v, b[i]));
-    useEffect(() => {
-      const s2 = h.current;
-      if (!s2.baseVals || performance.now() < s2.quietUntil) {
-        s2.base = snapRef.current();
-        s2.baseVals = values;
-        setTick((t) => t + 1);
-        return;
-      }
-      if (same(s2.baseVals, values)) return;
-      s2.future.length = 0;
-      const id = setTimeout(() => {
-        s2.past.push(s2.base);
-        if (s2.past.length > limit) s2.past.shift();
-        s2.base = snapRef.current();
-        s2.baseVals = valsRef.current;
-        setTick((t) => t + 1);
-      }, delay);
-      return () => clearTimeout(id);
-    }, values);
+    const applyRef = useRef(apply);
     const s = h.current;
-    const pending = !!s.baseVals && !same(s.baseVals, values);
+    const canUndo = s.past.length > 0, canRedo = s.future.length > 0;
+    useLayoutEffect(() => {
+      applyRef.current = apply;
+      if (!s.restoring && s.values && values.some((v, i) => !Object.is(v, s.values[i]))) {
+        if (!s.group?.recorded) {
+          s.past.push(s.base);
+          if (s.past.length > limit) s.past.shift();
+        }
+        if (s.group) s.group.recorded = true;
+        s.future.length = 0;
+      }
+      s.values = values;
+      s.base = snapshot();
+      s.restoring = false;
+      if (s.group?.ending) s.group = null;
+      if (canUndo !== s.past.length > 0 || canRedo !== s.future.length > 0) setTick((t) => t + 1);
+    });
     const [api] = useState(() => {
-      const go = (d) => {
-        const st = h.current;
-        st.base = d;
-        st.quietUntil = performance.now() + 150;
-        applyRef.current(d);
+      const step3 = (from, to) => {
+        if (!from.length) return;
+        const before = s.base;
+        to.push(before);
+        s.base = from.pop();
+        s.group = null;
+        s.restoring = true;
+        applyRef.current(s.base, before);
         setTick((t) => t + 1);
       };
-      const inBurst = () => !!h.current.baseVals && !same(h.current.baseVals, valsRef.current);
       return {
-        undo: () => {
-          const st = h.current;
-          if (inBurst()) {
-            st.future.push(snapRef.current());
-            go(st.base);
-            return;
-          }
-          if (!st.past.length) return;
-          st.future.push(st.base);
-          go(st.past.pop());
+        undo: () => step3(s.past, s.future),
+        redo: () => step3(s.future, s.past),
+        reset: () => {
+          s.past.length = 0;
+          s.future.length = 0;
+          s.group = null;
+          s.restoring = true;
+          setTick((t) => t + 1);
         },
-        redo: () => {
-          const st = h.current;
-          if (inBurst() || !st.future.length) return;
-          st.past.push(st.base);
-          go(st.future.pop());
+        beginGroup: (key) => {
+          if (s.group?.key !== key) s.group = { key, recorded: false, ending: false };
         },
-        rebase: (patch) => {
-          const st = h.current;
-          if (st.base) st.base = { ...st.base, ...patch };
+        hasGroup: (key) => s.group?.key === key,
+        endGroup: (key, { afterCommit = false } = {}) => {
+          if (!s.group || key != null && key !== s.group.key) return;
+          if (afterCommit) {
+            s.group.ending = true;
+            setTick((t) => t + 1);
+          } else s.group = null;
         }
       };
     });
-    return { ...api, canUndo: pending || s.past.length > 0, canRedo: !pending && s.future.length > 0 };
+    return { ...api, canUndo, canRedo };
   }
   var NO_TEXT_INPUTS = new Set(["checkbox", "radio", "range", "color", "button", "submit", "reset", "file", "image"]);
   function isTextEntry(t) {
@@ -6886,15 +6913,16 @@
     if (t.isContentEditable || t.tagName === "TEXTAREA") return true;
     return t.tagName === "INPUT" && !NO_TEXT_INPUTS.has(t.type);
   }
+  var isModalOpen = () => [...document.querySelectorAll('[aria-modal="true"], dialog[open]')].some((dialog) => dialog.getClientRects().length > 0);
   function useUndoKeys(active, undo, redo) {
     const r = useRef(null);
     r.current = { undo, redo };
     useEffect(() => {
       if (!active) return;
       const onKey = (e) => {
-        if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
-        if (isTextEntry(e.target)) return;
+        if (e.defaultPrevented || e.isComposing || !(e.ctrlKey || e.metaKey) || e.altKey) return;
         const k = e.key.toLowerCase();
+        if (k !== "z" && k !== "y" || isTextEntry(e.target) || isModalOpen()) return;
         if (k === "z" && !e.shiftKey) {
           e.preventDefault();
           r.current.undo();
@@ -7770,6 +7798,8 @@
 
       reset: React.createElement(React.Fragment, null, React.createElement("path", { d: "M3 12a9 9 0 1 0 2.13-5.82" }), React.createElement("path", { d: "M3 4v5h5" })),
 
+      grid: React.createElement(React.Fragment, null, React.createElement("rect", { x: "3", y: "3", width: "18", height: "18", rx: "1.5" }), React.createElement("path", { d: "M3 9h18M3 15h18M9 3v18M15 3v18" })),
+
       pin: React.createElement(React.Fragment, null, React.createElement("circle", { cx: "12", cy: "12", r: "7" }), React.createElement("circle", { cx: "12", cy: "12", r: "1.8", fill: "currentColor", stroke: "none" })),
       gear: React.createElement("path", { fillRule: "evenodd", fill: "currentColor", stroke: "none", d: "M21.2 12L20.4 15.7 17.8 14.6 16.5 16.5 18.5 18.5 15.3 20.6 14.3 18 12 18.4 12 21.2 8.3 20.4 9.4 17.8 7.5 16.5 5.5 18.5 3.4 15.3 6 14.3 5.6 12 2.8 12 3.6 8.3 6.2 9.4 7.5 7.5 5.5 5.5 8.7 3.4 9.7 6 12 5.6 12 2.8 15.7 3.6 14.6 6.2 16.5 7.5 18.5 5.5 20.6 8.7 18 9.7 18.4 12Z M15.4 12A3.4 3.4 0 1 1 8.6 12A3.4 3.4 0 1 1 15.4 12Z" }),
 
@@ -8486,7 +8516,10 @@
   }
   function autoBalanceLink(lk, joints) {
     if (lk.mass == null) return null;
-    const pivotId = lk.joints.find((id) => joints.find((j) => j.id === id)?.ground);
+    const pivotId = lk.joints.find((id) => {
+      const j = joints.find((q) => q.id === id);
+      return j?.ground && j.type !== "slider";
+    });
     if (!pivotId) return null;
     const [j1id, j2id] = lk.joints;
     const p1 = joints.find((j) => j.id === j1id), p2 = joints.find((j) => j.id === j2id);
@@ -9000,12 +9033,12 @@
   var resumeIdsAfter = (joints, links, elements = [], dimensions2 = [], angleMeasures = []) => {
     const highest = (ids) => Math.max(0, ...ids.map((id) => parseInt(String(id).replace(/\D/g, ""), 10) || 0));
     const loadIds = (owners) => owners.flatMap((o) => (o.loads || []).map((ld) => ld.id));
-    JID = highest(joints.map((j) => j.id));
-    LID = highest(links.map((l) => l.id));
-    FID = highest([...loadIds(links), ...loadIds(joints)]);
-    EID = highest(elements.map((e) => e.id));
-    DID = highest(dimensions2.map((d) => d.id));
-    MID = highest(angleMeasures.map((m) => m.id));
+    JID = Math.max(JID, highest(joints.map((j) => j.id)));
+    LID = Math.max(LID, highest(links.map((l) => l.id)));
+    FID = Math.max(FID, highest([...loadIds(links), ...loadIds(joints)]));
+    EID = Math.max(EID, highest(elements.map((e) => e.id)));
+    DID = Math.max(DID, highest(dimensions2.map((d) => d.id)));
+    MID = Math.max(MID, highest(angleMeasures.map((m) => m.id)));
   };
 
   // ============================================================================
@@ -10060,7 +10093,7 @@
         borderLeft: `3px solid ${j.ground ? T.red : T.accentBlue}`,
         borderBottom: i === joints.length - 1 ? "none" : S.specRow.borderBottom,
         ...focusRing(fx, "joint", j.id, T, "border")
-      } }, React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 6 } }, React.createElement("span", { style: { ...S.specTag, color: j.ground ? T.red : T.accentBlue, paddingLeft: 7 } }, j.ground ? "GND" : "MOVE"), React.createElement("span", { style: S.specRef }, jointNames?.[j.id] ?? j.id, React.createElement("span", { style: { color: T.textMuted, marginLeft: 6 } }, detail)), React.createElement("button", { className: "xbtn", style: S.xbtn, title: "Delete joint", "aria-label": "Delete joint", onClick: () => onDelete(j.id) }, "\xD7")), React.createElement("div", { style: { color: T.textMuted, fontSize: 10.5, font: "10.5px ui-monospace,monospace,sans-serif", fontVariantNumeric: "tabular-nums", marginTop: 2, paddingLeft: 61 } }, "(", fmt2(j.x, 2), ", ", fmt2(j.y, 2), ")"));
+      } }, React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 6 } }, React.createElement("span", { style: { ...S.specTag, color: j.ground ? T.red : T.accentBlue, paddingLeft: 7 } }, j.ground ? "GND" : "MOVING"), React.createElement("span", { style: S.specRef }, jointNames?.[j.id] ?? j.id, React.createElement("span", { style: { color: T.textMuted, marginLeft: 6 } }, detail)), React.createElement("button", { className: "xbtn", style: S.xbtn, title: "Delete joint", "aria-label": "Delete joint", onClick: () => onDelete(j.id) }, "\xD7")), React.createElement("div", { style: { color: T.textMuted, fontSize: 10.5, font: "10.5px ui-monospace,monospace,sans-serif", fontVariantNumeric: "tabular-nums", marginTop: 2, paddingLeft: 61 } }, "(", fmt2(j.x, 2), ", ", fmt2(j.y, 2), ")"));
     })));
   };
   var LinkList = ({ links, numbers, jointNames, isFrameLink, onDelete }) => {
@@ -10546,7 +10579,7 @@
       })());
     }), gearRows.map((r) => React.createElement("div", { key: r.jointId, ...focusProps(fx, "joint", r.jointId), style: { ...S.specRow, display: "block", borderLeft: `3px solid ${T.accentBlue}`, padding: "6px 8px", ...focusRing(fx, "joint", r.jointId, T, "border") } }, React.createElement("div", { style: { display: "flex", justifyContent: "space-between", fontSize: 11 } }, React.createElement("span", { style: { color: T.text, fontWeight: 600 } }, nameOf(r.jointId), "\u2013", nameOf(r.otherJointId), " \xB7 ", r.internal ? "internal " : "", "mesh"), React.createElement("span", { style: { color: T.textSub, fontVariantNumeric: "tabular-nums" } }, fmt2(r.normalLoad, 2), " N")), React.createElement("div", { style: { fontSize: 10, color: T.textMuted, marginTop: 3, display: "flex", gap: 10, flexWrap: "wrap" } }, React.createElement("span", null, "W", React.createElement("sub", null, "t"), " ", fmt2(r.tangential, 2), " N"), React.createElement("span", null, "W", React.createElement("sub", null, "r"), " ", fmt2(r.radial, 2), " N"), React.createElement("span", null, "\u03C6 ", fmt2(r.psi * 180 / Math.PI, 1), "\xB0")))), React.createElement("div", { style: { fontSize: 10, color: T.textMuted, marginTop: 4, lineHeight: 1.4 } }, "Both pairs are frictionless and transmit force only along one line: a cam's common normal or a mesh's line of action."));
   };
-  var GeometryEditor = ({ joints, setJoints, moveJoint, links, numbers, jointNames, setOriginTo, scaleFactor = 1, unitLabel = "u", repositionJoint, setRepositionJoint, armReposition, onOpenGears, onOpenCam, onLoadCamFile, camSummaries = {}, pairPick, onPick, onAddPartner, onAddExtraFollower, camCycle, inputLink = null, dimmedAxes = new Set() }) => {
+  var GeometryEditor = ({ joints, setJoints, moveJoint, links, numbers, jointNames, setOriginTo, scaleFactor = 1, unitLabel = "u", repositionJoint, setRepositionJoint, onOpenGears, onOpenCam, onLoadCamFile, camSummaries = {}, pairPick, onPick, onAddPartner, onAddExtraFollower, camCycle, inputLink = null, dimmedAxes = new Set() }) => {
     const T = useTheme(), S = makeStyles(T), fx = useFocusLink();
     const setX = (id, v) => moveJoint(id, parseFloat(v) || 0, null);
     const setY = (id, v) => moveJoint(id, null, parseFloat(v) || 0);
@@ -10558,16 +10591,7 @@
         borderLeft: `3px solid ${j.ground ? T.red : T.accentBlue}`,
         borderBottom: i === joints.length - 1 ? "none" : `1px solid ${T.rowBorder}`,
         ...focusRing(fx, "joint", j.id, T, "border")
-      } }, React.createElement("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 } }, React.createElement("span", { style: { color: T.text, fontSize: 12, fontWeight: 600 } }, jointNames?.[j.id] ?? j.id, React.createElement("span", { style: { color: j.ground ? T.red : T.accentBlue, fontSize: 9.5, fontWeight: 700, letterSpacing: 0.4, marginLeft: 7, font: "700 9.5px ui-monospace,monospace,sans-serif" } }, j.ground ? "GND" : "MOVE", j.type === "slider" ? " \xB7 SLIDER" : "", j.type === "gear" ? " \xB7 GEAR" : "", j.type === "cam" ? " \xB7 CAM" : "", j.shaftOf ? ` \xB7 ON ${jointNames?.[j.shaftOf] ?? j.shaftOf}` : "")), !j.shaftOf && React.createElement("span", { style: { display: "flex", gap: 6 } }, React.createElement(
-        "button",
-        {
-          className: "btn" + (repositioning ? " on" : ""),
-          style: { padding: "5px 7px", display: "flex", alignItems: "center" },
-          title: "Reposition",
-          onClick: () => armReposition(j.id)
-        },
-        React.createElement(Icon, { name: "move", size: 12 })
-      ), j.ground && React.createElement(
+      } }, React.createElement("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 } }, React.createElement("span", { style: { color: T.text, fontSize: 12, fontWeight: 600 } }, jointNames?.[j.id] ?? j.id, React.createElement("span", { style: { color: j.ground ? T.red : T.accentBlue, fontSize: 9.5, fontWeight: 700, letterSpacing: 0.4, marginLeft: 7, font: "700 9.5px ui-monospace,monospace,sans-serif" } }, j.ground ? "GROUNDED" : "MOVING", j.type === "slider" ? " \xB7 SLIDER" : "", j.type === "gear" ? " \xB7 GEAR" : "", j.type === "cam" ? " \xB7 CAM" : "", j.shaftOf ? ` \xB7 ON ${jointNames?.[j.shaftOf] ?? j.shaftOf}` : ""), atOrigin && !j.ground && React.createElement("span", { style: { color: T.textSub, fontSize: 9.5, fontWeight: 700, letterSpacing: 0.4, marginLeft: 7, font: "700 9.5px ui-monospace,monospace,sans-serif" } }, "\u2299 ORIGIN")), !j.shaftOf && j.ground && React.createElement(
         "button",
         {
           className: "btn",
@@ -10577,7 +10601,7 @@
           title: "Shift every joint so this one becomes (0, 0)"
         },
         atOrigin ? "\u2299 Origin" : "Set as origin"
-      ))), repositioning && React.createElement("div", { style: { ...S.hint, marginBottom: 8, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 } }, React.createElement("span", null, "Drag anywhere on the canvas. Movement is gradual for fine control. Esc cancels."), React.createElement("button", { className: "btn", style: { padding: "3px 8px", fontSize: 10, flex: "0 0 auto" }, onClick: () => setRepositionJoint(null) }, "Cancel")), j.shaftOf ? React.createElement("div", { style: { fontSize: 11.5, color: T.textMuted } }, "on ", jointNames?.[j.shaftOf] ?? j.shaftOf, "'s shaft, at (", fmt2(j.x, 2), ", ", fmt2(j.y, 2), "). It moves with ", jointNames?.[j.shaftOf] ?? j.shaftOf, ".") : React.createElement("div", { style: { display: "flex", gap: 6 } }, React.createElement(LblNum, { label: "x", v: j.x, on: (v) => setX(j.id, v) }), React.createElement(LblNum, { label: "y", v: j.y, on: (v) => setY(j.id, v) }), j.type === "slider" && !j.slotLink && React.createElement(
+      )), repositioning && React.createElement("div", { style: { ...S.hint, marginBottom: 8, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 } }, React.createElement("span", null, "Drag anywhere on the canvas. Movement is gradual for fine control. Esc cancels."), React.createElement("button", { className: "btn", style: { padding: "3px 8px", fontSize: 10, flex: "0 0 auto" }, onClick: () => setRepositionJoint(null) }, "Cancel")), j.shaftOf ? React.createElement("div", { style: { fontSize: 11.5, color: T.textMuted } }, "on ", jointNames?.[j.shaftOf] ?? j.shaftOf, "'s shaft, at (", fmt2(j.x, 2), ", ", fmt2(j.y, 2), "). It moves with ", jointNames?.[j.shaftOf] ?? j.shaftOf, ".") : React.createElement("div", { style: { display: "flex", gap: 6 } }, React.createElement(LblNum, { label: "x", v: j.x, on: (v) => setX(j.id, v) }), React.createElement(LblNum, { label: "y", v: j.y, on: (v) => setY(j.id, v) }), j.type === "slider" && !j.slotLink && React.createElement(
         LblNum,
         {
           label: "Axis (\xB0)",
@@ -11321,7 +11345,7 @@
           { ok: dynamicsEligible, text: `A mass on every moving link (Elements step)${noMass.length ? `: ${noMass.map((lk) => `Link ${numbers?.[lk.id] ?? "?"}`).join(", ")} ${noMass.length === 1 ? "has" : "have"} none.` : "."}` },
           {
             ok: vibration.restoring,
-            text: `Something that pulls the mechanism back to rest: gravity, a spring, or an effort table over ${q}.`,
+            text: `Something that pulls the mechanism back to rest: gravity, a spring, an applied load, or an effort table over ${q}.`,
             fix: setGravityOn && ["Turn gravity on", () => setGravityOn(true)]
           }
         ];
@@ -11355,7 +11379,7 @@
         },
         vibration.busy && React.createElement(ButtonSpinner, null),
         vibration.busy ? "Simulating\u2026" : "Release and simulate"
-      ), React.createElement("div", { style: { fontSize: 10, color: T.textMuted, marginTop: 4, lineHeight: 1.45 } }, "Sets ", React.createElement(HelpMathTerm, null, q, " = ", q, "* + offset"), " and ", React.createElement(HelpMathTerm, null, rot2 ? "\u03C9\u2082" : "v\u2082", " = 0"), " on Drive, then runs Simulate for the shared Drive duration.", v.period && vibration.duration > 0 ? ` ${fmt2(vibration.duration, 2)} s \u2248 ${fmt2(vibration.duration / v.period, 1)} oscillations at the linear period of ${fmt2(v.period, 3)} s.` : ""), a && React.createElement("div", { style: { marginTop: 10 } }, React.createElement("div", { style: { fontSize: 12, fontWeight: 700, color: T.text, marginBottom: 4 } }, "From the run"), React.createElement("div", { style: S.specTable }, !f && React.createElement(KinRow, { k: "period", v: a.period ? `${fmt2(a.period, 4)} s` : "not enough cycles", col }), !f && dT != null && React.createElement(KinRow, { k: "vs linear", v: `${dT >= 0 ? "+" : "\u2212"}${fmt2(Math.abs(dT) * 100, 2)}%`, col }), React.createElement(KinRow, { k: `max |${q} \u2212 ${q}*|`, v: swing(a.swing).slice(1), col, last: true })), React.createElement("div", { style: { fontSize: 10, color: T.textMuted, marginTop: 4, lineHeight: 1.45 } }, f ? "After the transient decays, the run should settle at the steady amplitude above if the linear model holds." : dT == null ? `A period needs two upward crossings of ${q}*. Run longer or reduce the damping.` : Math.abs(dT) < 0.01 ? "Within 1% of the linear period: the linear model holds at this amplitude." : `${dT > 0 ? "Longer" : "Shorter"} than the linear period: the amplitude is too large for the linear model.`)), React.createElement("label", { style: { display: "flex", alignItems: "flex-start", gap: 8, marginTop: 10, fontSize: 12, color: T.textSub, lineHeight: 1.4 } }, React.createElement("input", { type: "checkbox", checked: !!vibration.overlay, onChange: (e) => onVibOverlay?.(e.target.checked), style: { marginTop: 2 } }), React.createElement("span", null, "Show the linear prediction on the ", q, " plot (dashed).")));
+      ), React.createElement("div", { style: { fontSize: 10, color: T.textMuted, marginTop: 4, lineHeight: 1.45 } }, "Sets ", React.createElement(HelpMathTerm, null, q, " = ", q, "* + offset"), " and ", React.createElement(HelpMathTerm, null, rot2 ? "\u03C9\u2082" : "v\u2082", " = 0"), " on Drive, then runs Simulate for the shared Drive duration.", v.period && vibration.duration > 0 ? ` ${fmt2(vibration.duration, 2)} s \u2248 ${fmt2(vibration.duration / v.period, 1)} oscillations at the linear period of ${fmt2(v.period, 3)} s.` : ""), a && React.createElement("div", { style: { marginTop: 10 } }, React.createElement("div", { style: { fontSize: 12, fontWeight: 700, color: T.text, marginBottom: 4 } }, "From the run"), React.createElement("div", { style: S.specTable }, !f && React.createElement(KinRow, { k: "period", v: a.period ? `${fmt2(a.period, 4)} s` : "not enough cycles", col }), !f && dT != null && React.createElement(KinRow, { k: "vs linear", v: `${dT >= 0 ? "+" : "\u2212"}${fmt2(Math.abs(dT) * 100, 2)}%`, col }), React.createElement(KinRow, { k: `max |${q} \u2212 ${q}*|`, v: swing(a.swing).slice(1), col, last: true })), React.createElement("div", { style: { fontSize: 10, color: T.textMuted, marginTop: 4, lineHeight: 1.45 } }, f ? "After the transient decays, the run should settle at the steady amplitude above if the linear model holds." : dT == null ? `A period needs two crossings of ${q}* in the same direction, about 1.25 periods${v.period ? ` (${fmt2(1.25 * v.period, 2)} s)` : ""}. Run longer or reduce the damping.` : Math.abs(dT) < 0.01 ? "Within 1% of the linear period: the linear model holds at this amplitude." : `${dT > 0 ? "Longer" : "Shorter"} than the linear period: the amplitude is too large for the linear model.`)), React.createElement("label", { style: { display: "flex", alignItems: "flex-start", gap: 8, marginTop: 10, fontSize: 12, color: T.textSub, lineHeight: 1.4 } }, React.createElement("input", { type: "checkbox", checked: !!vibration.overlay, onChange: (e) => onVibOverlay?.(e.target.checked), style: { marginTop: 2 } }), React.createElement("span", null, "Show the linear prediction on the ", q, " plot (dashed).")));
     })(), activeTab === "balance" && (() => {
       const name = (id) => jointNames?.[id] ?? id;
       const linkName = (id) => `Link ${numbers[id] ?? "?"}`;
@@ -11538,6 +11562,7 @@
             studying ? `${Math.round(balanceProgress * 100)}%` : st ? "Compare again" : "Compare strategies"
           ), studying && onStopBalance && React.createElement("button", { className: "btn", style: btn, onClick: onStopBalance }, "Stop"))),
           balanceStudy && !balanceStudy.ok && muted(balanceStudy.reason, 6),
+          st && st.targets?.length === 1 && st.targets[0].linkId === crankLink && muted("Only the crank is ticked, so crank, force and w are the same. A crank counterweight cannot change the moment: tick a second link to trade force for moment.", 6),
           st && React.createElement(React.Fragment, null, React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 8, margin: "10px 0 8px" } }, React.createElement("span", { style: { font: "700 12px ui-monospace,monospace,sans-serif", color: T.text } }, "w"), React.createElement("span", { style: { fontSize: 11.5, color: T.textSub, whiteSpace: "nowrap" } }, "weight on the moment"), React.createElement("span", { style: { marginLeft: "auto" } }, React.createElement(
             InlineNum,
             {
@@ -12354,6 +12379,19 @@
   var TAP_SLOP = 10;
   var JOINT_DRAG_GAIN = 0.2;
   var ALIGN_SNAP_PX = 8;
+  var gridSteps = (eff, realPerWorld = 1, targetPx = 60) => {
+    const raw = targetPx / (eff || 1) * realPerWorld;
+    const base2 = Math.pow(10, Math.floor(Math.log10(raw || 1)));
+    const frac = raw / base2;
+    const m = frac < 1.5 ? 1 : frac < 3.5 ? 2 : frac < 7.5 ? 5 : 10;
+    const major = m * base2;
+    return { major, minor: major / (m === 2 ? 4 : 5) };
+  };
+  var snapToGrid = (p, eff, realPerWorld = 1) => {
+    const { minor } = gridSteps(eff, realPerWorld);
+    const at = (v) => +(Math.round(v * realPerWorld / minor) * minor).toPrecision(12) / realPerWorld;
+    return { x: at(p.x), y: at(p.y) };
+  };
   function nearestSampleIndex(xs, x) {
     if (!xs.length || !Number.isFinite(x)) return null;
     const ascending = xs[0] <= xs[xs.length - 1];
@@ -13939,6 +13977,34 @@
     return null;
   }
   var lawEndRate = (type, dy, dt) => type === "uniform" ? dy / dt : 0;
+  function matchedPolynomial(type, a, b) {
+    const p = 1 - a, q = b - a;
+    if (type === "poly345") {
+      const c3 = 10 * p - 4 * q, c42 = 7 * q - 15 * p, c52 = 6 * p - 3 * q;
+      const at2 = (u) => {
+        const u2 = u * u, u3 = u2 * u, u4 = u3 * u;
+        return [
+          a * u + c3 * u3 + c42 * u4 + c52 * u4 * u,
+          a + 3 * c3 * u2 + 4 * c42 * u3 + 5 * c52 * u4,
+          6 * c3 * u + 12 * c42 * u2 + 20 * c52 * u3,
+          6 * c3 + 24 * c42 * u + 60 * c52 * u2
+        ];
+      };
+      return { at: at2, velocityExtremum: 6 * c3 / (20 * c52) };
+    }
+    const c4 = 35 * p - 15 * q, c5 = 39 * q - 84 * p, c6 = 70 * p - 34 * q, c7 = 10 * q - 20 * p;
+    const at = (u) => {
+      const u2 = u * u, u3 = u2 * u, u4 = u3 * u, u5 = u4 * u, u6 = u5 * u;
+      return [
+        a * u + c4 * u4 + c5 * u5 + c6 * u6 + c7 * u6 * u,
+        a + 4 * c4 * u3 + 5 * c5 * u4 + 6 * c6 * u5 + 7 * c7 * u6,
+        12 * c4 * u2 + 20 * c5 * u3 + 30 * c6 * u4 + 42 * c7 * u5,
+        24 * c4 * u + 60 * c5 * u2 + 120 * c6 * u3 + 210 * c7 * u4
+      ];
+    };
+    return { at, velocityExtremum: -12 * c4 / (42 * c7) };
+  }
+  var isMatchable = (type) => type === "poly345" || type === "poly4567";
   var splineRow = (hl, hr, dl, dr) => {
     const scale2 = Math.max(hl, hr), sum = hl / scale2 + hr / scale2;
     const left = hr / scale2 / sum, right = hl / scale2 / sum;
@@ -14043,6 +14109,15 @@
         });
       }
     }
+    const uniformRate = (j) => types[j] === "uniform" ? (ys[j + 1] - ys[j]) / (ts[j + 1] - ts[j]) : 0;
+    const matchedEnds = types.map((type, i) => {
+      const dy = ys[i + 1] - ys[i], dt = ts[i + 1] - ts[i];
+      if (!isMatchable(type) || dy === 0) return null;
+      const before = i > 0 ? i - 1 : wraps ? N - 1 : null, after = i < N - 1 ? i + 1 : wraps ? 0 : null;
+      const a = before == null ? 0 : uniformRate(before) * dt / dy, b = after == null ? 0 : uniformRate(after) * dt / dy;
+      return a === 0 && b === 0 ? null : { a, b };
+    });
+    const matchedShapes = matchedEnds.map((m, i) => m ? matchedPolynomial(types[i], m.a, m.b) : null);
     const evalInterval = (i, u, side = 1) => {
       const dt = ts[i + 1] - ts[i], dy = ys[i + 1] - ys[i];
       if (types[i] === SPLINE) {
@@ -14055,7 +14130,8 @@
           j: 6 * c3 / (dt * dt * dt)
         };
       }
-      const [f0, f1, f2, f3] = LAWS[types[i]].f(Math.min(1, Math.max(0, u)), side);
+      const uc = Math.min(1, Math.max(0, u));
+      const [f0, f1, f2, f3] = matchedShapes[i] ? matchedShapes[i].at(uc) : LAWS[types[i]].f(uc, side);
       return { y: ys[i] + dy * f0, v: dy * f1 / dt, a: dy * f2 / (dt * dt), j: dy * f3 / (dt * dt * dt) };
     };
     const locate = (t, side) => {
@@ -14111,7 +14187,23 @@
       r.accJump = accJumps.some((x) => Math.abs(x - tt) <= jumpTol);
       return r;
     };
-    return { knots, types, T, N, lift, cycle, wraps, slopes, accJumps, at, evalInterval };
+    const matchedVelocityExtrema = matchedShapes.map((shape) => shape?.velocityExtremum);
+    return {
+      knots,
+      types,
+      T,
+      N,
+      lift,
+      cycle,
+      wraps,
+      slopes,
+      matched: matchedEnds.map(Boolean),
+      matchedEnds,
+      matchedVelocityExtrema,
+      accJumps,
+      at,
+      evalInterval
+    };
   }
   function scaleProgramTime(prog, factor, T = null) {
     const last = prog.knots.length - 1;
@@ -14205,7 +14297,7 @@
           kind: "velocity",
           knot: jn.knot,
           message: `Velocity jumps at ${where}: the acceleration there is infinite.`,
-          detail: "Uniform moves at full speed at both ends, and its neighbor does not. Use a spline, or a law that stops at both ends."
+          detail: "Uniform keeps full speed at both ends. Next to it, use 3-4-5, 4-5-6-7 or a spline, which take its speed."
         });
       } else if (Math.abs(L.a - R.a) > 1e-7 * scaleA) {
         issues.push({
@@ -14215,6 +14307,20 @@
           message: `Acceleration jumps at ${where}: a shock load, and jerk is not defined there.`
         });
       }
+    }
+    const reverseThreshold = -1e-9 * scaleV;
+    for (let i = 0; i < N; i++) {
+      if (!c.matched[i]) continue;
+      const dir = Math.sign(ys[i + 1] - ys[i]);
+      const u = c.matchedVelocityExtrema[i];
+      const back = dir * c.evalInterval(i, 0).v < reverseThreshold || dir * c.evalInterval(i, 1).v < reverseThreshold || u > 0 && u < 1 && dir * c.evalInterval(i, u).v < reverseThreshold;
+      if (back) issues.push({
+        severity: "warn",
+        kind: "reversal",
+        knot: null,
+        interval: i,
+        message: `Interval ${i + 1} backs up before it reaches the speed of its uniform neighbor. Give it more lift, make it shorter, or slow the neighbor.`
+      });
     }
     for (let i = 0; i < N; i++) {
       if (ys[i + 1] === ys[i]) continue;
@@ -14847,33 +14953,54 @@
     if (prog.kind === "rotation" && Math.abs(c.lift) > 1e-9) {
       return "This crank turns a whole turn each period. A cam follower swings back and forth, so a cam cannot give this motion.";
     }
-    const ys = c.knots.map((k) => k[1]);
-    if (c.types.every((type) => type !== SPLINE) && Math.max(...ys) - Math.min(...ys) <= 1e-12 * Math.max(1, ...ys.map(Math.abs))) {
+    const { lo, hi } = readingSpan(c);
+    if (hi - lo <= 1e-12 * Math.max(1, Math.abs(lo), Math.abs(hi))) {
       return "The program holds one reading, so there is no motion for a cam to give.";
     }
     return null;
+  }
+  var isLawProgram = (c) => c.types.every((type) => type !== SPLINE) && !c.matched.some(Boolean);
+  function readingSpan(c) {
+    const ys = c.knots.map((k) => k[1]);
+    let m = 0;
+    for (let i = 1; i < c.N; i++) if (ys[i] < ys[m]) m = i;
+    let lo = ys[m], hi = Math.max(...ys), tLo = c.knots[m][0];
+    if (isLawProgram(c)) return { lo, hi, tLo, m };
+    let sampleLo = Infinity, sampleHi = -Infinity, tSample = tLo;
+    for (const t of programSampleTimes(c, { samples: SAMPLES })) {
+      if (t >= c.T) continue;
+      const y = c.at(t).y;
+      if (y < sampleLo) {
+        sampleLo = y;
+        tSample = t;
+      }
+      if (y > sampleHi) sampleHi = y;
+    }
+    hi = Math.max(hi, sampleHi);
+    if (sampleLo < lo - 1e-9 * Math.max(hi - sampleLo, 1e-12)) {
+      lo = sampleLo;
+      tLo = tSample;
+    }
+    return { lo, hi, tLo, m };
   }
   function programToCam(prog, clock, { unitLabel = "u", label = "", clockT = 0 } = {}) {
     if (programCamIssue(prog, clock)) return null;
     const c = compileProgram(prog, { cycle: true });
     const { T, N } = c;
-    const ys = c.knots.map((k) => k[1]);
-    let m = 0;
-    for (let i = 1; i < N; i++) if (ys[i] < ys[m]) m = i;
-    const t0 = c.knots[m][0];
+    const { lo, tLo: t0, m } = readingSpan(c);
     const at = (theta) => {
       const t = t0 + theta / 360 * T;
       return c.at(t >= T ? t - T : t);
     };
     const k1 = T / (2 * Math.PI), k2 = k1 * k1, k3 = k2 * k1;
-    const laws = c.types.every((type) => type !== SPLINE);
+    const laws = isLawProgram(c);
     const times = laws ? Array.from({ length: SAMPLES }, (_, i) => t0 + i * T / SAMPLES) : programSampleTimes(c, { samples: SAMPLES });
     const raw = times.filter((t) => laws || t < T).map((t, i) => {
       const theta = laws ? i * 360 / SAMPLES : ((t - t0) * 360 / T % 360 + 360) % 360;
       const r = laws ? at(theta) : c.at(t);
       return { theta, y: r.y, v: r.v * k1, a: r.a * k2, j: r.j * k3 };
     }).sort((a, b) => a.theta - b.theta);
-    let yMin = ys[m];
+    let yMin = lo;
     if (!laws) for (const p of raw) yMin = Math.min(yMin, p.y);
     const samples = raw.map(({ theta, y, v, a, j }) => ({ theta, s: y - yMin, v, a, j }));
     const segments = laws ? lawSegments(c, m) : null;
@@ -15138,7 +15265,7 @@
   // ============================================================================
   //  PROGRAMMED INPUTS: THE DRIVE STEP AND THE EDITOR (PROGRAMMED-INPUTS-SPEC P4)
   // ============================================================================
-  var typeHint = (type) => type === SPLINE ? "Smooth through points." : type === "uniform" ? "Constant velocity." : "Stops at both ends.";
+  var typeHint = (type) => type === SPLINE ? "Smooth through points." : type === "uniform" ? "Constant velocity." : type === "poly345" || type === "poly4567" ? "Stops at both ends, or takes the speed of a uniform neighbor." : "Stops at both ends.";
   var typeLabel = (type) => type === SPLINE ? "Spline (smooth through points)" : LAWS[type]?.label ?? type;
   var typeShort = (type) => type === SPLINE ? "spline" : {
     uniform: "uniform",
@@ -15185,7 +15312,7 @@
       ...holdProgram(+c.home.toFixed(6), period)
     };
   }
-  function ProgramInputs({ programs, setPrograms, clock, setClock, candidates, mob, nameOf, editingId, onEdit, startIssue, onStartFromDrawn, S }) {
+  function ProgramInputs({ programs, setPrograms, clock, setClock, clockT = null, setClockT = null, candidates, mob, nameOf, editingId, onEdit, startIssue, onStartFromDrawn, S }) {
     const T = useTheme(), fx = useFocusLink();
     const used = new Set(programs.map((p) => p.kind === "rotation" ? `link:${p.linkId}` : `joint:${p.jointId}`));
     const free = candidates.filter((c) => !used.has(c.key));
@@ -15203,6 +15330,7 @@
       if (!(x > 0) || x === clock.T) return;
       setPrograms(programs.map((p) => scaleProgramTime(p, x / clock.T, x)));
       setClock({ ...clock, T: x });
+      if (setClockT && Number.isFinite(clockT)) setClockT(clockT * (x / clock.T));
     };
     return React.createElement(React.Fragment, null, React.createElement("div", { style: S.secLabel }, "Inputs"), React.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 6, marginBottom: 8 } }, programs.map((p, i) => React.createElement(
       "div",
@@ -15291,6 +15419,7 @@
     onSendCam = null,
     camBusy = false,
     camLive = false,
+    history: history2,
     onClose,
     style
   }) {
@@ -15324,18 +15453,32 @@
     const yUnit = rot2 ? "\xB0" : unitLabel;
     const N = prog.knots.length - 1;
     const interval = Math.min(sel.interval ?? 0, N - 1);
-    const update = (patch) => setPrograms((current) => current.map((p) => p.id === prog.id ? { ...p, ...typeof patch === "function" ? patch(p) : patch } : p));
+    const update = (patch) => setPrograms((current) => {
+      let changed = false;
+      const next = current.map((p) => {
+        if (p.id !== prog.id) return p;
+        const delta = typeof patch === "function" ? patch(p) : patch;
+        if (!delta || !Object.keys(delta).length) return p;
+        changed = true;
+        return { ...p, ...delta };
+      });
+      return changed ? next : current;
+    });
     const moveKnot = (index, t, y, linked = false) => {
       const target = prog.knots[index] ? knotId(prog.knots[index]) : null;
       update((p) => {
         const i = p.knots.findIndex((knot) => knotId(knot) === target);
         if (i < 0) return {};
-        const knots = p.knots.map(copyKnot), last = knots.length - 1;
-        if (i > 0 && i < last && t !== knots[i][0]) {
-          const gap2 = Math.min(1e-3 * clock.T, (knots[i + 1][0] - knots[i - 1][0]) / 3);
-          knots[i][0] = Math.min(knots[i + 1][0] - gap2, Math.max(knots[i - 1][0] + gap2, t));
+        const was = p.knots[i], last = p.knots.length - 1;
+        let time = was[0];
+        if (i > 0 && i < last && t !== was[0]) {
+          const gap2 = Math.min(1e-3 * clock.T, (p.knots[i + 1][0] - p.knots[i - 1][0]) / 3);
+          time = Math.min(p.knots[i + 1][0] - gap2, Math.max(p.knots[i - 1][0] + gap2, t));
         }
-        const dy = y - knots[i][1];
+        const dy = y - was[1];
+        if (time === was[0] && dy === 0) return {};
+        const knots = p.knots.map(copyKnot);
+        knots[i][0] = time;
         knots[i][1] = y;
         if (linked && clock.cycle && (i === 0 || i === last)) knots[i === 0 ? last : 0][1] += dy;
         return { knots };
@@ -15344,7 +15487,7 @@
     const addKnot = (t, y) => {
       const gap2 = 1e-3 * clock.T;
       const i = prog.knots.findIndex((k2) => k2[0] > t);
-      if (i <= 0) return;
+      if (i <= 0 || t - prog.knots[i - 1][0] < gap2 || prog.knots[i][0] - t < gap2) return;
       const knot = [t, y];
       update((p) => {
         const at = p.knots.findIndex((k2) => k2[0] > t);
@@ -15406,6 +15549,7 @@
         moveKnot,
         addKnot,
         removeKnot,
+        history: history2,
         yUnit,
         clockT,
         stopT,
@@ -15594,7 +15738,7 @@
       React.createElement("text", { x: 12, y: mt + ih / 2, fontSize: 10.5, fill: T.textSub, transform: `rotate(-90 12 ${mt + ih / 2})`, textAnchor: "middle" }, title(iy))
     ), React.createElement("div", { style: { display: "flex", flexWrap: "wrap", gap: "2px 12px", fontSize: 11, color: T.textMuted, marginTop: 4 } }, React.createElement("span", null, swatch(React.createElement("rect", { x: 1, y: 1, width: 14, height: 8, fill: T.trackOk, fillOpacity: 0.3, stroke: T.trackOk })), "reachable from the start"), React.createElement("span", null, swatch(React.createElement("line", { x1: 1, x2: 15, y1: 5, y2: 5, stroke: T.red, strokeWidth: 2, strokeDasharray: "4 3" })), "singular"), React.createElement("span", null, swatch(React.createElement("line", { x1: 1, x2: 15, y1: 5, y2: 5, stroke: T.accent, strokeWidth: 2 })), "programs over one period"), React.createElement("span", null, swatch(React.createElement("circle", { cx: 8, cy: 5, r: 4, fill: T.trackOk })), "current time")), React.createElement("div", { role: "status", style: { fontSize: 11, color: T.textSub, marginTop: 3, minHeight: 15, fontVariantNumeric: "tabular-nums" } }, hover ? `${nameOf(ix)} ${fmt2(hover.v[0], ix.kind === "rotation" ? 1 : 3)}${unitOf(ix)}, ${nameOf(iy)} ${fmt2(hover.v[1], iy.kind === "rotation" ? 1 : 3)}${unitOf(iy)}: ${stateWord(hover.st)}` : entry.seed.drawn ? "The programs' start is out of reach, so the map shows the drawn pose's branch." : ""), !m.done && React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 8, marginTop: 4, fontSize: 11, color: T.textSub } }, React.createElement("span", null, paused ? "Map stopped at" : "Mapping", " ", Math.round(100 * reachProgress(m)), "%"), React.createElement("button", { className: "btn", style: { padding: "2px 8px", fontSize: 11 }, onClick: () => setPaused(!paused) }, paused ? "Continue" : "Stop")));
   }
-  function KnotPlot({ prog, sampled, clock, sel, setSel, moveKnot, addKnot, removeKnot, yUnit, clockT, stopT, T, other = null }) {
+  function KnotPlot({ prog, sampled, clock, sel, setSel, moveKnot, addKnot, removeKnot, history: history2, yUnit, clockT, stopT, T, other = null }) {
     const svgRef = useRef(null);
     const [W, setW] = useState(480);
     useEffect(() => {
@@ -15612,6 +15756,27 @@
     const drag = useRef(null);
     const deletedOnDown = useRef(false);
     const [, setReleased] = useState(0);
+    const { beginGroup, endGroup, hasGroup } = history2;
+    const finishDrag = useCallback((redraw = true) => {
+      const gesture = drag.current;
+      if (!gesture) return;
+      drag.current = null;
+      endGroup(gesture);
+      const { target, pointerId } = gesture;
+      if (target.hasPointerCapture(pointerId)) target.releasePointerCapture(pointerId);
+      if (redraw) setReleased((n2) => n2 + 1);
+    }, [endGroup]);
+    useEffect(() => {
+      const onBlur = () => finishDrag();
+      window.addEventListener("blur", onBlur);
+      return () => {
+        window.removeEventListener("blur", onBlur);
+        finishDrag(false);
+      };
+    }, [finishDrag]);
+    useEffect(() => {
+      if (drag.current && !hasGroup(drag.current)) finishDrag();
+    });
     const live = useMemo(() => {
       const vals = [...sampled?.y ?? [], ...prog.knots.map((kn) => kn[1])].filter(Number.isFinite);
       let lo2 = Math.min(...vals), hi2 = Math.max(...vals);
@@ -15636,6 +15801,8 @@
     }, [other?.sampled]);
     const tx = (t) => ml + t / clock.T * iw, ty = (y) => mt + ih - (y - lo) / (hi - lo) * ih;
     const fromX = (x) => (x - ml) / iw * clock.T, fromY = (y) => lo + (mt + ih - y) / ih * (hi - lo);
+    const onGrid = (x, perPx) => +x.toFixed(Math.max(0, Math.min(12, Math.ceil(-Math.log10(perPx)))));
+    const gridT = (t) => onGrid(t, clock.T / iw), gridY = (y) => onGrid(y, (hi - lo) / ih);
     const local = (e) => {
       const r = svgRef.current.getBoundingClientRect();
       return { x: e.clientX - r.left, y: e.clientY - r.top };
@@ -15647,16 +15814,17 @@
       svgRef.current?.ownerDocument.activeElement?.blur?.();
     };
     const onDown = (e) => {
-      if (e.button !== 0) return;
+      if (e.button !== 0 || drag.current) return;
       const p = local(e);
       if (p.y > mt + ih) return;
       flushField();
-      addKnot(Math.max(0, Math.min(clock.T, fromX(p.x))), fromY(p.y));
+      addKnot(gridT(Math.max(0, Math.min(clock.T, fromX(p.x)))), gridY(fromY(p.y)));
     };
     const onKnotDown = (e, i) => {
       if (e.button === 2) {
         e.preventDefault();
         e.stopPropagation();
+        finishDrag();
         flushField();
         deletedOnDown.current = true;
         removeKnot(i);
@@ -15665,25 +15833,29 @@
       deletedOnDown.current = false;
       if (e.button !== 0) return;
       e.stopPropagation();
+      if (drag.current) return;
       flushField();
       e.currentTarget.setPointerCapture(e.pointerId);
-      drag.current = { i, range: live };
+      drag.current = { i, range: live, target: e.currentTarget, pointerId: e.pointerId };
+      beginGroup(drag.current);
       setSel({ knot: i, interval: Math.min(i, N - 1) });
     };
     const onMove = (e) => {
-      if (!drag.current) return;
-      const p = local(e);
-      moveKnot(drag.current.i, fromX(p.x), fromY(p.y), true);
-    };
-    const onUp = () => {
-      if (drag.current) {
-        drag.current = null;
-        setReleased((n2) => n2 + 1);
+      if (!drag.current || drag.current.pointerId !== e.pointerId) return;
+      if (!hasGroup(drag.current)) {
+        finishDrag();
+        return;
       }
+      const p = local(e);
+      moveKnot(drag.current.i, gridT(fromX(p.x)), gridY(fromY(p.y)), true);
+    };
+    const onUp = (e) => {
+      if (drag.current?.pointerId === e.pointerId) finishDrag();
     };
     const onKey = (e) => {
       if ((e.key === "Delete" || e.key === "Backspace") && sel.knot != null) {
         e.preventDefault();
+        finishDrag();
         removeKnot(sel.knot);
       }
     };
@@ -15700,6 +15872,7 @@
         onPointerMove: onMove,
         onPointerUp: onUp,
         onPointerCancel: onUp,
+        onLostPointerCapture: onUp,
         onKeyDown: onKey,
         onContextMenu: (e) => {
           e.preventDefault();
@@ -15741,7 +15914,7 @@
               deletedOnDown.current = false;
               return;
             }
-            drag.current = null;
+            finishDrag();
             removeKnot(i);
           }
         },
@@ -15848,6 +16021,7 @@ ${+period.toPrecision(4)}, 0`,
       "Replace knots"
     ), React.createElement("button", { type: "button", className: "btn", style: small, onClick: close3 }, "Cancel"))));
   }
+  var tidyKnot = (x) => +x.toPrecision(12);
   function KnotTable({ prog, N, yUnit, moveKnot, setType, removeKnot, sel, setSel, T }) {
     const S = makeStyles(T);
     const head = {
@@ -15865,10 +16039,10 @@ ${+period.toPrecision(4)}, 0`,
     return React.createElement("div", { style: { ...S.specTable, background: T.bg } }, React.createElement("div", { style: { overflowX: "auto", overflowY: "hidden" } }, React.createElement("table", { "aria-label": "Motion program knots", style: { width: "100%", minWidth: 420, borderCollapse: "collapse", tableLayout: "fixed", fontSize: 11.5 } }, React.createElement("colgroup", null, React.createElement("col", { style: { width: 32 } }), React.createElement("col", null), React.createElement("col", null), React.createElement("col", { style: { width: "38%" } }), React.createElement("col", { style: { width: 36 } })), React.createElement("thead", { style: { background: T.panel } }, React.createElement("tr", null, React.createElement("th", { scope: "col", style: { ...head, textAlign: "center" } }, "#"), React.createElement("th", { scope: "col", style: { ...head, textAlign: "right", paddingRight: 13, textTransform: "none" } }, "t (s)"), React.createElement("th", { scope: "col", style: { ...head, textAlign: "right", paddingRight: 13, textTransform: "none" } }, yUnit === "\xB0" ? "\u03B8 (\xB0)" : `s (${yUnit})`), React.createElement("th", { scope: "col", style: head }, "to the next knot"), React.createElement("th", { scope: "col", style: head, "aria-label": "Remove" }))), React.createElement("tbody", null, prog.knots.map(([t, y], i) => React.createElement("tr", { key: knotId(prog.knots[i]), style: {
       background: sel.knot === i ? T.accent + "14" : void 0,
       borderBottom: i < N ? `1px solid ${T.rowBorder}` : void 0
-    }, onClick: () => setSel({ knot: i, interval: Math.min(i, N - 1) }) }, React.createElement("td", { style: { ...cell, textAlign: "center", color: T.textSub, fontWeight: 700 } }, i + 1), React.createElement("td", { style: cell }, i === 0 || i === N ? React.createElement("span", { style: { display: "block", textAlign: "right", color: T.textSub, paddingRight: 7 } }, t) : React.createElement(InlineNum, { v: t, width: "100%", style: number, step: "0.001", label: `Knot ${i + 1} time, seconds`, on: (s) => {
+    }, onClick: () => setSel({ knot: i, interval: Math.min(i, N - 1) }) }, React.createElement("td", { style: { ...cell, textAlign: "center", color: T.textSub, fontWeight: 700 } }, i + 1), React.createElement("td", { style: cell }, i === 0 || i === N ? React.createElement("span", { style: { display: "block", textAlign: "right", color: T.textSub, paddingRight: 7 } }, tidyKnot(t)) : React.createElement(InlineNum, { v: tidyKnot(t), width: "100%", style: number, step: "0.001", label: `Knot ${i + 1} time, seconds`, on: (s) => {
       const v = parseFloat(s);
       if (Number.isFinite(v)) moveKnot(i, v, y);
-    } })), React.createElement("td", { style: cell }, React.createElement(InlineNum, { v: y, width: "100%", style: number, step: "any", label: `Knot ${i + 1} value`, on: (s) => {
+    } })), React.createElement("td", { style: cell }, React.createElement(InlineNum, { v: tidyKnot(y), width: "100%", style: number, step: "any", label: `Knot ${i + 1} value`, on: (s) => {
       const v = parseFloat(s);
       if (Number.isFinite(v)) moveKnot(i, t, v);
     } })), React.createElement("td", { style: cell }, i < N && React.createElement("select", { value: prog.types[i], onChange: (e) => setType(i, e.target.value), "aria-label": `Motion type from knot ${i + 1}`, style: { width: "100%", minWidth: 0, height: 28, fontSize: 11, backgroundColor: T.bg } }, TYPES.map((type) => React.createElement("option", { key: type, value: type }, typeShort(type))))), React.createElement("td", { style: { ...cell, textAlign: "center" } }, i > 0 && i < N && React.createElement(
@@ -18375,6 +18549,7 @@ ${+period.toPrecision(4)}, 0`,
     }
   };
   var clearAutosave = () => {
+    if (!isTabOwner(TAB_SCOPE)) return;
     try {
       localStorage.removeItem(AUTOSAVE_KEY);
     } catch {
@@ -18404,6 +18579,113 @@ ${+period.toPrecision(4)}, 0`,
     }
   };
   var downloadKinemech = (data, name = "mechanism.kinemech") => downloadBlob(new Blob([JSON.stringify(data)], { type: "application/json" }), name);
+
+  // ============================================================================
+  //  A MECHANISM'S MOTION AS A CAM PROGRAM (CAM-SPEC C3)
+  // ============================================================================
+  function camSourceExtractors(source, { joints, links, linkNumbers = {}, jointNames = {} }) {
+    const [kind, id, axis] = String(source).split(":");
+    if (kind === "link") {
+      const lk = links.find((l) => l.id === id);
+      if (!lk) return null;
+      const [j1, j2] = lk.joints;
+      let prevA = null, wrap3 = 0;
+      return {
+        output: "rotation",
+        label: `Link ${linkNumbers[id] ?? id} angle`,
+        extractS: (s) => {
+          const p1 = s.pos[j1], p2 = s.pos[j2];
+          const ang = Math.atan2(p2.y - p1.y, p2.x - p1.x) * 180 / Math.PI;
+          if (prevA !== null) {
+            const d = ang - prevA;
+            if (d > 180) wrap3 -= 360;
+            else if (d < -180) wrap3 += 360;
+          }
+          prevA = ang;
+          return ang + wrap3;
+        },
+        extractVA: (s) => {
+          const k = s.linkKin[id];
+          return k ? { v: k.omega * 180 / Math.PI, a: k.alpha * 180 / Math.PI } : { v: null, a: null };
+        }
+      };
+    }
+    if (kind === "slider") {
+      const j = joints.find((jj) => jj.id === id);
+      if (!j || j.type !== "slider" || !j.ground) return null;
+      const phi = j.sliderAngle || 0;
+      return {
+        output: "translation",
+        label: `${jointNames[id] || id} travel`,
+        extractS: (s) => s.pos[id].x * Math.cos(phi) + s.pos[id].y * Math.sin(phi),
+        extractVA: (s) => {
+          const k = s.sliderKin[id];
+          return k ? { v: k.slideRate, a: k.slideAcc } : { v: null, a: null };
+        }
+      };
+    }
+    if (kind === "point") {
+      const j = joints.find((jj) => jj.id === id);
+      if (!j) return null;
+      const ux = axis === "x" ? 1 : 0, uy = axis === "y" ? 1 : 0;
+      return {
+        output: "translation",
+        label: `${jointNames[id] || id} \xB7 ${axis === "x" ? "horizontal" : "vertical"}`,
+        extractS: (s) => s.pos[id].x * ux + s.pos[id].y * uy,
+        extractVA: (s) => ({
+          v: s.vel[id].x * ux + s.vel[id].y * uy,
+          a: s.acc ? s.acc[id].x * ux + s.acc[id].y * uy : null
+        })
+      };
+    }
+    return null;
+  }
+  function clockCamIssue(clock, cycle) {
+    if (!clock.cycle) return "A cam repeats its motion every turn, so the program must repeat every T. Check Repeat every T on the Drive step.";
+    if (!cycle) return "The motion is not ready yet.";
+    if (!cycle.full) return "The mechanism does not run the whole period and come back to where it started, and a cam needs one full, repeating cycle.";
+    return null;
+  }
+  function clockCamDoc(cycle, ex, { T, clockT = 0, scaleFactor = 1, unitLabel = "u" }) {
+    const raw = cycle.samples;
+    if (!(T > 0) || raw.length < 3) return { issue: "Not enough of the cycle solved to build a program." };
+    const lastIsSeam = Math.abs(raw.at(-1).theta - T) <= 1e-9 * T;
+    const list = lastIsSeam ? raw.slice(0, -1) : raw;
+    let lo = Infinity, hi = -Infinity, minIndex = 0;
+    const sVals = list.map(({ s }, i) => {
+      const value = ex.extractS(s);
+      if (value < lo) {
+        lo = value;
+        minIndex = i;
+      }
+      hi = Math.max(hi, value);
+      return value;
+    });
+    const sSeam = lastIsSeam ? ex.extractS(raw.at(-1).s) : sVals[0];
+    const range = hi - lo;
+    const lift = sSeam - sVals[0];
+    if (Math.abs(lift) > 1e-5 * Math.max(range, ex.output === "rotation" ? 1 : 1e-9)) {
+      const turns = +(Math.abs(lift) / 360).toFixed(2);
+      return ex.output === "rotation" ? { issue: `This link turns ${turns} ${turns === 1 ? "turn" : "turns"} each period. A cam follower swings back and forth, so a cam cannot give this motion.` } : { issue: "This reading does not come back to its start each period, so a cam cannot give it." };
+    }
+    if (!(range > 1e-9 * Math.max(1, Math.abs(lo)))) return { issue: "This reading does not change over the period, so there is no motion for a cam to give." };
+    const t0 = list[minIndex].theta;
+    const k1 = T / (2 * Math.PI), k2 = k1 * k1;
+    const samples = list.map((k, i) => {
+      const { v, a } = ex.extractVA(k.s);
+      const theta = ((k.theta - t0) * 360 / T % 360 + 360) % 360;
+      return { theta, s: sVals[i] - lo, v: v == null ? null : v * k1, a: a == null ? null : a * k2, j: null };
+    }).sort((p, q) => p.theta - q.theta);
+    const doc2 = makeMotionDoc(samples, {
+      closed: true,
+      output: ex.output,
+      units: { scaleFactor, unitLabel },
+      at: ((clockT - t0) / T * 360 % 360 + 360) % 360,
+      source: "analyzer",
+      label: ex.label
+    });
+    return { doc: { ...doc2, rpm: 60 / T }, label: ex.label, t0 };
+  }
 
   // ============================================================================
   //  FORWARD DYNAMICS (FORWARD-DYNAMICS-SPEC F1, F2, F5-F7)
@@ -19787,7 +20069,7 @@ ${+period.toPrecision(4)}, 0`,
     if (law?.kind === "table") return law.over === "time" ? null : { ...law, points: sortedPoints(law.points) };
     return law;
   }
-  function vibrationAbout(model, law, x0, warm) {
+  function vibrationAbout(model, law, x0, warm, nudged = false) {
     const act = model.actuator, rot2 = act.rotation;
     const rl = restLaw(law, model);
     if (!rl) return { ok: false, reason: "time-law", message: "No static equilibrium: the input effort varies with time." };
@@ -19870,6 +20152,16 @@ ${+period.toPrecision(4)}, 0`,
     for (const e of [p, m, vp, vm]) if (!e.ok) return unsolved(e);
     const J = base2.J, k = (g(p) - g(m)) / (2 * dx), c = (g(vp) - g(vm)) / (2 * dv);
     const kLaw = -(p.u - m.u) / (2 * dx), cLaw = -(vp.u - vm.u) / (2 * dv);
+    if (k < 0 && !nudged) {
+      const step3 = rot2 ? Math.PI / 90 : model.span / 90;
+      for (const side of [1, -1]) {
+        const x1 = xs + side * step3, lim = model.limits;
+        if (lim && (x1 > lim.max || x1 < lim.min)) continue;
+        const found = vibrationAbout(model, law, x1, A, true);
+        if (found.ok) return found;
+      }
+    }
+    if (k < 0) return { ok: false, reason: "unstable", message: "Unstable equilibrium: the mechanism does not come back here, and no stable rest position was found next to it.", x: xs, J, k, c };
     if (!(k > 0)) return { ok: false, reason: "neutral", message: "Zero stiffness at the equilibrium: no natural frequency.", x: xs, J, k, c };
     const wn = Math.sqrt(k / J), zeta = c / (2 * Math.sqrt(k * J));
     const wd = Math.abs(zeta) < 1 ? wn * Math.sqrt(1 - zeta * zeta) : null;
@@ -19974,15 +20266,18 @@ ${+period.toPrecision(4)}, 0`,
   function runAbout(run, xs) {
     const s = run?.samples;
     if (!s?.length) return null;
-    const ups = [];
+    const ups = [], downs = [];
     let swing = 0;
     for (let i = 0; i < s.length; i++) {
       swing = Math.max(swing, Math.abs(s[i].x - xs));
       if (!i) continue;
       const a = s[i - 1].x - xs, b = s[i].x - xs;
-      if (a < 0 && b >= 0) ups.push(s[i - 1].t + (s[i].t - s[i - 1].t) * -a / (b - a));
+      const at = () => s[i - 1].t + (s[i].t - s[i - 1].t) * -a / (b - a);
+      if (a < 0 && b >= 0) ups.push(at());
+      else if (a > 0 && b <= 0) downs.push(at());
     }
-    return { period: ups.length >= 2 ? (ups[ups.length - 1] - ups[0]) / (ups.length - 1) : null, cycles: Math.max(0, ups.length - 1), swing };
+    const turns = ups.length >= 2 || downs.length < 2 ? ups : downs;
+    return { period: turns.length >= 2 ? (turns[turns.length - 1] - turns[0]) / (turns.length - 1) : null, cycles: Math.max(0, turns.length - 1), swing };
   }
 
   function programDynamicsCycle(joints, links, inputs, cycle, scaleFactor = 1) {
@@ -21487,8 +21782,20 @@ ${+period.toPrecision(4)}, 0`,
     rigid: { icon: "rigidLink", label: "Rigid", key: "r", tip: "Rigid link" },
     linear: { icon: "spring", label: "Linear", key: "l", tip: "Linear spring or damper" },
     torsional: { icon: "rotate", label: "Torsional", key: "t", tip: "Torsional spring or damper" },
-    ground: { icon: "ground", label: "Ground", key: "g", tip: "Fix a joint" }
+    ground: { icon: "ground", label: "Ground", key: "g", tip: "Fix a joint" },
+
+    move: { icon: "move", label: "Move joint", key: "m", tip: "Drag a joint to move it" },
+
+    delete: { icon: "trash", label: "Delete joint", key: "d", tip: "Click a joint to delete it" }
   };
+  var DIM_TOOLS = [
+    { type: "length", icon: "dimAligned", label: "Length (aligned)", tip: "distance along the line between two points", needs: 2 },
+    { type: "horizontal", icon: "dimHoriz", label: "Horizontal distance", tip: "x distance between two points", needs: 2 },
+    { type: "vertical", icon: "dimVert", label: "Vertical distance", tip: "y distance between two points", needs: 2 },
+    { type: "angle", icon: "dimAngleH", label: "Angle from the horizontal axis", tip: "angle of a line from the x axis", needs: 2 },
+    { type: "anglev", icon: "dimAngleV", label: "Angle from the vertical axis", tip: "angle of a line from the y axis", needs: 2 },
+    { type: "angle2", icon: "dimAngle2", label: "Angle at a joint", tip: "a vertex and two arms", needs: 3 }
+  ];
   var JOINT_TOOLS = new Set(["pin", "slider", "gear", "cam"]);
   var LINK_TOOLS = new Set(["rigid", "linear", "torsional"]);
   var TOOL_LEAD = {
@@ -21499,7 +21806,9 @@ ${+period.toPrecision(4)}, 0`,
     rigid: "Click 2-4 joints in sequence, then finish the link. Two joints make a bar, three or four a ternary or quaternary link.",
     linear: "Click two joints to connect them with a linear spring or damper. It commits on the second one.",
     torsional: "Add a torsional spring or damper between two links, or a link and the frame. Pick them from the lists, not the canvas.",
-    ground: "Click a joint to hold it still, or click it again to release it. Grounded joints are the frame."
+    ground: "Click a joint to hold it still, or click it again to release it. Grounded joints are the frame.",
+    move: "Drag a joint to move it. Drag empty canvas to pan.",
+    delete: "Click a joint to delete it. Links and dimensions that use it go with it. Undo brings it back."
   };
 
   var GEAR_SNAP_PX = 16;
@@ -21611,6 +21920,7 @@ ${+period.toPrecision(4)}, 0`,
     "label",
     "grooved"
   ]);
+  var sketchDimLabel = (type, value, unitLabel) => DIM_CATEGORY[type] === "angular" ? `${fmt2(value, 1)}\xB0` : `${fmt2(value, 2)} ${unitLabel}`;
   function App({ dark, setDark, onSynthesize = null, onCam = null, onGears = null, onDesignGears = null, onOpenGearsFile = null, onSendPath = null, onSendCamProgram = null, onDesignCam = null, onOpenCamFile = null, onClose = null, backName = "Synthesizer", incoming = null, active = true, skipLaunch = false }) {
     const narrow = useMedia("(max-width: 900px), (max-height: 500px)");
     const compact = useMedia("(max-width: 640px)");
@@ -21628,6 +21938,7 @@ ${+period.toPrecision(4)}, 0`,
     const [recovery, setRecovery] = useState(readAutosave);
     const [recoveryAfterLaunch] = useState(consumeHomeNav);
     const [launchDismissed, setLaunchDismissed] = useState(skipLaunch);
+    const [documentKey, setDocumentKey] = useState(null);
     const [hiddenHint, setHiddenHint] = useState(null);
     const [dirty, setDirty] = useState(false);
     const [showFileMenu, setShowFileMenu] = useState(false);
@@ -21662,7 +21973,18 @@ ${+period.toPrecision(4)}, 0`,
     const [links, setLinks] = useState([]);
     linksRef.current = links;
     const [elements, setElements] = useState([]);
-    const [img, setImg] = useState(null);
+    const [imgSource, setImgSource] = useState(null);
+    const [decodedImg, setDecodedImg] = useState(null);
+    const img = decodedImg?.getAttribute("src") === imgSource ? decodedImg : null;
+    useEffect(() => {
+      if (!imgSource || img) return;
+      const im = new Image();
+      im.onload = () => setDecodedImg(im);
+      im.src = imgSource;
+      return () => {
+        im.onload = null;
+      };
+    }, [imgSource, img]);
     const [imgOpacity, setImgOpacity] = useState(0.5);
     const [showImg, setShowImg] = useState(true);
     const [imgOrigin, setImgOrigin] = useState({ x: 0, y: 0 });
@@ -21670,6 +21992,7 @@ ${+period.toPrecision(4)}, 0`,
     const [kbPin, setKbPin] = useState({ x: "", y: "" });
     const [tool, setTool] = useState("pin");
     const [hoverTool, setHoverTool] = useState(null);
+    const [snapGrid, setSnapGrid] = useState(false);
     const [pendingSlider, setPendingSlider] = useState(null);
     const [pendingGear, setPendingGear] = useState(null);
     const [pendingCam, setPendingCam] = useState(null);
@@ -21790,10 +22113,11 @@ ${+period.toPrecision(4)}, 0`,
           setCalibPts([]);
         } else if (dimDraft) setDimDraft(null);
         else if (measureDraft) setMeasureDraft(null);
+        else if (focus && !loadPick && !cwPick && !repositionJoint && !jointMenu && !showExamples && !showAbout && !showHelp && !isTextEntry(e.target)) setFocus(null);
       };
       window.addEventListener("keydown", onEsc);
       return () => window.removeEventListener("keydown", onEsc);
-    }, [active, pendingSlider, pendingGear, pendingCam, pairPick, pendingLink, calibrating, dimDraft, measureDraft]);
+    }, [active, pendingSlider, pendingGear, pendingCam, pairPick, pendingLink, calibrating, dimDraft, measureDraft, focus, loadPick, cwPick, repositionJoint, jointMenu, showExamples, showAbout, showHelp]);
     const [hoverDimId, setHoverDimId] = useState(null);
     const [dimDragging, setDimDragging] = useState(false);
     const [hoverRef, setHoverRef] = useState(null);
@@ -22711,7 +23035,11 @@ ${+period.toPrecision(4)}, 0`,
     };
     const SEND_CAM_MIN_MS = 300;
     const sendCamProgram = () => {
-      if (!camSource || programMode || !isRotationDrive(driverKind) || !driveRange || !driverRef) return;
+      if (programMode) {
+        sendClockCamProgram();
+        return;
+      }
+      if (!camSource || !isRotationDrive(driverKind) || !driveRange || !driverRef) return;
       const shownAngle = solution.driveValue;
       setSendingCam(true);
       const t0 = performance.now();
@@ -22723,65 +23051,12 @@ ${+period.toPrecision(4)}, 0`,
         const dir = Math.sign(w2) || Math.sign(al2) || 1;
         const cyc = sweepCycle(joints, links, driverKind, driverRef, 1, 0, driveRange, dir);
         if (!cyc) return fail2("Could not sweep the cycle to build a program.");
-        const [kind, id, axis] = camSource.split(":");
-        let extractS, extractVA, output, label;
-        if (kind === "link") {
-          const lk = links.find((l) => l.id === id);
-          if (!lk) {
-            setSendingCam(false);
-            return;
-          }
-          const [j1, j2] = lk.joints;
-          output = "rotation";
-          let prevA = null, wrap3 = 0;
-          extractS = (s) => {
-            const p1 = s.pos[j1], p2 = s.pos[j2];
-            const ang = Math.atan2(p2.y - p1.y, p2.x - p1.x) * 180 / Math.PI;
-            if (prevA !== null) {
-              const d = ang - prevA;
-              if (d > 180) wrap3 -= 360;
-              else if (d < -180) wrap3 += 360;
-            }
-            prevA = ang;
-            return ang + wrap3;
-          };
-          extractVA = (s) => {
-            const k = s.linkKin[id];
-            return k ? { v: k.omega * 180 / Math.PI, a: k.alpha * 180 / Math.PI } : { v: null, a: null };
-          };
-          label = `Link ${linkNumbers[id] ?? id} angle`;
-        } else if (kind === "slider") {
-          const j = joints.find((jj) => jj.id === id);
-          if (!j || j.type !== "slider" || !j.ground) {
-            setSendingCam(false);
-            return;
-          }
-          const phi = j.sliderAngle || 0;
-          output = "translation";
-          extractS = (s) => s.pos[id].x * Math.cos(phi) + s.pos[id].y * Math.sin(phi);
-          extractVA = (s) => {
-            const k = s.sliderKin[id];
-            return k ? { v: k.slideRate, a: k.slideAcc } : { v: null, a: null };
-          };
-          label = `${jointNames[id] || id} travel`;
-        } else if (kind === "point") {
-          const j = joints.find((jj) => jj.id === id);
-          if (!j) {
-            setSendingCam(false);
-            return;
-          }
-          const ux = axis === "x" ? 1 : 0, uy = axis === "y" ? 1 : 0;
-          output = "translation";
-          extractS = (s) => s.pos[id].x * ux + s.pos[id].y * uy;
-          extractVA = (s) => ({
-            v: s.vel[id].x * ux + s.vel[id].y * uy,
-            a: s.acc ? s.acc[id].x * ux + s.acc[id].y * uy : null
-          });
-          label = `${jointNames[id] || id} \xB7 ${axis === "x" ? "horizontal" : "vertical"}`;
-        } else {
+        const ex = camSourceExtractors(camSource, { joints, links, linkNumbers, jointNames });
+        if (!ex) {
           setSendingCam(false);
           return;
         }
+        const { extractS, extractVA, output, label } = ex;
         const raw = cyc.samples;
         const list = cyc.full && raw.length > 1 ? raw.slice(0, -1) : raw;
         if (list.length < 2) return fail2("Not enough of the cycle solved to build a program.");
@@ -22811,6 +23086,40 @@ ${+period.toPrecision(4)}, 0`,
             flash(`${label} sent as a cam program`, 2200);
           }
         }, wait);
+      }, 0);
+    };
+    const clockCamNote = programMode && camSource ? clockCamIssue(clock, clockCycle) : null;
+    const sendClockCamProgram = () => {
+      if (!camSource || !programMode || clockCamNote) return;
+      setSendingCam(true);
+      const t0 = performance.now();
+      setTimeout(() => {
+        const fail2 = (msg2) => {
+          setSendingCam(false);
+          flash(msg2, 5e3, "problem");
+        };
+        try {
+          const ex = camSourceExtractors(camSource, { joints, links, linkNumbers, jointNames });
+          if (!ex) return fail2("Choose a valid cam source.");
+          const built = clockCamDoc(clockCycle, ex, { T: clock.T, clockT: clockPhase(clockT), scaleFactor, unitLabel });
+          if (built.issue) return fail2(built.issue);
+          const { doc: doc2, label } = built;
+          const wait = Math.max(0, SEND_CAM_MIN_MS - (performance.now() - t0));
+          setTimeout(() => {
+            try {
+              if (onSendCamProgram) onSendCamProgram(doc2, label, () => setSendingCam(false));
+              else {
+                downloadBlob(new Blob([writeMotionDoc(doc2)], { type: "application/json" }), "mechanism.kinemotion");
+                setSendingCam(false);
+                flash(`${label} sent as a cam program`, 2200);
+              }
+            } catch {
+              fail2("Could not send this cam program.");
+            }
+          }, wait);
+        } catch {
+          fail2("Could not prepare this motion as a cam program.");
+        }
       }, 0);
     };
     const sendProgramCam = (p) => {
@@ -23298,6 +23607,7 @@ ${+period.toPrecision(4)}, 0`,
       if (!thetaRange || !driverRef || !solution.ok) return refuse2("The mechanism is not currently solved.");
       if (!dynamicsEligible) return refuse2("Every moving link needs a mass (Elements step) before the forces can be found.");
       if (!(Math.abs(w2) > 0)) return refuse2("Set a nonzero \u03C9\u2082 on the Drive step. At \u03C9\u2082 = 0 nothing accelerates, so there is no inertia force to balance.");
+      if (!thetaRange.full) return refuse2("Balancing needs a crank that turns a full circle. At constant speed, a crank that stops at an input limit would need unbounded force there.");
       let targets = null;
       if (study && !(inputs.crankMass > 0)) return refuse2("Give the crank's counterweight a mass above zero: the crank-alone strategy uses it.");
       if (mode === "solve" || study) {
@@ -23607,7 +23917,8 @@ ${+period.toPrecision(4)}, 0`,
         clock2.stop();
       };
     }, [playing, active, runShown, runEnd, speed]);
-    const vibrationRestoring = gravityOn || elements.some((el) => +el.k > 0) || effort.kind === "table" && effort.over !== "time";
+    const hasLoads = (o) => !!(o.loads?.length || o.appliedT);
+    const vibrationRestoring = gravityOn || elements.some((el) => +el.k > 0) || links.some(hasLoads) || joints.some(hasLoads) || effort.kind === "table" && effort.over !== "time";
     const vibrationEligible = effortMode && dynamicsEligible && vibrationRestoring;
     const vibrationWanted = vibrationEligible && (step3 === "solve" && (resultsTab === "vibration" || showPlots && runShown && (plotTarget?.kind === "run" || plotTarget?.kind === "vib")) || step3 === "drive" && effort.kind === "harmonic");
     const vibration = useMemo(() => {
@@ -23919,13 +24230,14 @@ ${+period.toPrecision(4)}, 0`,
       if (polyRef.current) ro.observe(polyRef.current);
       return () => ro.disconnect();
     }, [polyMode, step3]);
-    const loadImageFromBlob = useCallback((blob) => {
+    const loadImageFromBlob = useCallback((blob, pasted = true) => {
       const reader = new FileReader();
       reader.onload = () => {
         const im = new Image();
         im.onload = () => {
-          setImg(im);
-          flash("Image pasted", 1800);
+          setImgSource(im.getAttribute("src"));
+          setDecodedImg(im);
+          if (pasted) flash("Image pasted", 1800);
         };
         im.src = reader.result;
       };
@@ -24217,7 +24529,7 @@ ${+period.toPrecision(4)}, 0`,
       if (step3 === "topology") {
         if (tool === "slider") {
           if (!pendingSlider) {
-            setPendingSlider({ x: round2(w.x), y: round2(w.y) });
+            setPendingSlider(placeAt(w));
           } else {
             const ang = snapSliderAngle(Math.atan2(w.y - pendingSlider.y, w.x - pendingSlider.x));
             const id = nextJ();
@@ -24238,7 +24550,7 @@ ${+period.toPrecision(4)}, 0`,
           if (!pendingGear) {
             const mount = mountTarget(sx, sy, "gear");
             if (mount === false) return true;
-            setPendingGear(mount || { x: round2(w.x), y: round2(w.y) });
+            setPendingGear(mount || placeAt(w));
           } else {
             const rawR = Math.hypot(w.x - pendingGear.x, w.y - pendingGear.y);
             const xf = xformRef.current;
@@ -24277,7 +24589,7 @@ ${+period.toPrecision(4)}, 0`,
           if (!pendingCam) {
             const mount = mountTarget(sx, sy, "cam");
             if (mount === false) return true;
-            setPendingCam(mount || { x: round2(w.x), y: round2(w.y) });
+            setPendingCam(mount || placeAt(w));
           } else {
             const r = Math.hypot(w.x - pendingCam.x, w.y - pendingCam.y);
             const id = nextJ();
@@ -24303,16 +24615,25 @@ ${+period.toPrecision(4)}, 0`,
           return true;
         }
         if (tool === "pin") {
-          const id = nextJ();
+          const id = nextJ(), at = placeAt(w);
           setJoints((arr) => [...arr, {
             id,
             type: "pin",
             ground: false,
-            x: round2(w.x),
-            y: round2(w.y),
+            x: at.x,
+            y: at.y,
             sliderAngle: void 0
           }]);
           return true;
+        }
+        if (tool === "delete") {
+          const hit2 = hitJoint(sx, sy);
+          if (hit2) {
+            deleteJointById(hit2.id);
+            setHoverJoint(null);
+            return true;
+          }
+          return false;
         }
         if (tool === "ground") {
           const hit2 = hitJoint(sx, sy);
@@ -24323,6 +24644,7 @@ ${+period.toPrecision(4)}, 0`,
           return false;
         }
         if (tool === "torsional") return false;
+        if (tool === "move") return false;
         if (tool === "rigid" && e.button === 1) {
           e.preventDefault();
           if (pendingLink.length >= 2) commitLink();
@@ -24432,7 +24754,7 @@ ${+period.toPrecision(4)}, 0`,
       if (ctx) ctx.font = "600 11px ui-monospace,monospace,sans-serif";
       let best = null, bestD = 7;
       for (const d of dimensions2) {
-        const labelWidth = DIM_CATEGORY[d.type] === "angular" && ctx ? ctx.measureText(`${fmt2(d.value, 1)}\xB0`).width + 8 : 0;
+        const labelWidth = ctx ? ctx.measureText(sketchDimLabel(d.type, d.value, unitLabel)).width + 8 : 0;
         const g = dimHandleGeom(d, look(d.a), look(d.b), SXl, SYl, look(d.c), look(d.d), labelWidth);
         if (!g) continue;
         const dist = dimHandleDistance(g, sx, sy, labelWidth);
@@ -24459,6 +24781,8 @@ ${+period.toPrecision(4)}, 0`,
         pinchRef.current.last = null;
         dragState.current = null;
         tapRef.current = null;
+        const gesture = jointDragState.current ?? dimDragState.current;
+        if (gesture) docHistory.endGroup(gesture);
         jointDragState.current = null;
         alignGuideRef.current = null;
         dimDragState.current = null;
@@ -24470,6 +24794,13 @@ ${+period.toPrecision(4)}, 0`,
       if (JOINT_EDIT_STEPS.has(step3) && repositionJoint) {
         startJointReposition(e, repositionJoint);
         return;
+      }
+      if (JOINT_EDIT_STEPS.has(step3) && tool === "move" && e.button === 0 && !dimDraft && !calibrating && !pairPick) {
+        const hit = hitJoint(e.clientX - rect.left, e.clientY - rect.top);
+        if (hit) {
+          startJointReposition(e, hit.id);
+          return;
+        }
       }
       if (step3 === "geometry" && !dimDraft && !calibrating && e.pointerType !== "touch") {
         const sx = e.clientX - rect.left, sy = e.clientY - rect.top;
@@ -24502,15 +24833,17 @@ ${+period.toPrecision(4)}, 0`,
       if (jointDragState.current) {
         const st = jointDragState.current;
         const { id, sx: ox, sy: oy, x0, y0 } = st;
+        if (!alignGuideRef.current && e.clientX === ox && e.clientY === oy) return;
         const xf = xformRef.current;
         if (xf) {
           const eff = xf.scale * view.zoom;
           const dx = (e.clientX - ox) * JOINT_DRAG_GAIN;
           const dy = (e.clientY - oy) * JOINT_DRAG_GAIN;
           const rawX = x0 + dx / eff, rawY = y0 - dy / eff;
-          const snap = alignSnap(id, rawX, rawY, ALIGN_SNAP_PX / eff);
+          const snap = snapGrid ? { ...placeAt({ x: rawX, y: rawY }), vLine: null, hLine: null, dLine: null } : alignSnap(id, rawX, rawY, ALIGN_SNAP_PX / eff);
           if (!st.dimmed) {
             alignGuideRef.current = { id, x0, y0, x: snap.x, y: snap.y, vLine: snap.vLine, hLine: snap.hLine, dLine: snap.dLine };
+            docHistory.beginGroup(st);
             setJoints((arr) => arr.map((j) => j.id === id ? { ...j, x: snap.x, y: snap.y } : j));
             return;
           }
@@ -24520,6 +24853,7 @@ ${+period.toPrecision(4)}, 0`,
           const at = next.find((j) => j.id === id);
           const landed = Math.hypot(at.x - snap.x, at.y - snap.y) * eff < 0.5;
           alignGuideRef.current = landed ? { id, x0, y0, x: snap.x, y: snap.y, vLine: snap.vLine, hLine: snap.hLine, dLine: snap.dLine } : { id, x0, y0, x: at.x, y: at.y, vLine: null, hLine: null, dLine: null };
+          docHistory.beginGroup(st);
           setJoints(next);
           if (!st.warned && Math.hypot(at.x - x0, at.y - y0) * eff < 0.5 && Math.hypot(snap.x - x0, snap.y - y0) * eff > 6) {
             st.warned = true;
@@ -24533,6 +24867,8 @@ ${+period.toPrecision(4)}, 0`,
       if (dimDragState.current) {
         const st = dimDragState.current;
         const off = st.kind === "linear" ? Math.max(-400, Math.min(400, st.off0 + (sx - st.sx0) * st.nx + (sy - st.sy0) * st.ny)) : Math.max(14, Math.min(400, st.off0 + Math.hypot(sx - st.cx, sy - st.cy) - st.pointerRadius0));
+        st.moved = true;
+        docHistory.beginGroup(st);
         setDimensions((arr) => arr.map((d) => d.id === st.id ? { ...d, offset: off } : d));
         return;
       }
@@ -24541,7 +24877,7 @@ ${+period.toPrecision(4)}, 0`,
         setHoverJoint(null);
       } else {
         if (hoverFBD) setHoverFBD(null);
-        const topoPicksJoints = step3 === "topology" && (tool === "ground" || LINK_TOOLS.has(tool) && tool !== "torsional" || tool === "cam" && !pendingCam || tool === "gear" && !pendingGear);
+        const topoPicksJoints = step3 === "topology" && (tool === "ground" || tool === "move" || tool === "delete" || LINK_TOOLS.has(tool) && tool !== "torsional" || tool === "cam" && !pendingCam || tool === "gear" && !pendingGear);
         const hit = pairPick || topoPicksJoints || step3 === "geometry" || step3 === "drive" && loadPick || step3 === "elements" && cwPick ? hitJoint(sx, sy) : step3 === "solve" && (magnify && !playing || measureDraft) ? hitJointSolved(sx, sy) : null;
         setHoverJoint(hit ? hit.id : null);
       }
@@ -24577,19 +24913,28 @@ ${+period.toPrecision(4)}, 0`,
       else canvasPtrs.current.clear();
       if (canvasPtrs.current.size < 2) pinchRef.current.last = null;
       if (jointDragState.current) {
-        const { id, dimmed } = jointDragState.current;
+        const gesture = jointDragState.current;
+        const { id, dimmed } = gesture;
+        const moved = !!alignGuideRef.current;
         jointDragState.current = null;
         alignGuideRef.current = null;
-        setJoints((arr) => dimmed ? [...arr] : arr.map((j) => j.id === id ? { ...j, x: round2(j.x), y: round2(j.y) } : j));
+        if (moved) {
+          setJoints((arr) => dimmed || snapGrid ? [...arr] : arr.map((j) => j.id === id ? { ...j, x: round2(j.x), y: round2(j.y) } : j));
+        }
+        docHistory.endGroup(gesture, { afterCommit: moved });
         setRepositionJoint(null);
         syncCanvasCursor();
         return;
       }
       if (dimDragState.current) {
-        const { id } = dimDragState.current;
+        const gesture = dimDragState.current;
+        const { id } = gesture;
         dimDragState.current = null;
         setDimDragging(false);
-        setDimensions((arr) => arr.map((d) => d.id === id && d.offset != null ? { ...d, offset: Math.round(d.offset) } : d));
+        if (gesture.moved) {
+          setDimensions((arr) => arr.map((d) => d.id === id && d.offset != null ? { ...d, offset: Math.round(d.offset) } : d));
+        }
+        docHistory.endGroup(gesture, { afterCommit: !!gesture.moved });
         syncCanvasCursor();
         return;
       }
@@ -24606,6 +24951,16 @@ ${+period.toPrecision(4)}, 0`,
       }
       dragState.current = null;
       syncCanvasCursor();
+    };
+    const cancelCanvasGesture = () => {
+      canvasPtrs.current.clear();
+      pinchRef.current.last = null;
+      dragState.current = null;
+      tapRef.current = null;
+      jointDragState.current = null;
+      alignGuideRef.current = null;
+      dimDragState.current = null;
+      setDimDragging(false);
     };
     const onCanvasContextMenu = (e) => {
       if (!JOINT_EDIT_STEPS.has(step3)) return;
@@ -24836,7 +25191,8 @@ ${+period.toPrecision(4)}, 0`,
       else if (JOINT_EDIT_STEPS.has(step3) && repositionJoint) cursor = "grab";
       else if (placingJoint || calibrating || pairPick || dimDraft || loadPick || cwPick || measureDraft && !fbd) cursor = "crosshair";
       else if (p) {
-        if (step3 === "geometry" && hitDimension(p.sx, p.sy)) cursor = "move";
+        if (JOINT_EDIT_STEPS.has(step3) && tool === "move" && !dimDraft && !calibrating && hitJoint(p.sx, p.sy)) cursor = "move";
+        else if (step3 === "geometry" && hitDimension(p.sx, p.sy)) cursor = "move";
         else if (step3 === "topology" && (tool === "rigid" || tool === "linear") && hitJoint(p.sx, p.sy)) cursor = "crosshair";
         else if (!pendingLink.length && focusTargetAt(p.sx, p.sy)) cursor = "pointer";
       }
@@ -24880,6 +25236,11 @@ ${+period.toPrecision(4)}, 0`,
       return best;
     };
     const round2 = (x) => Math.round(x * 1e3) / 1e3;
+    const placeAt = (p) => {
+      if (!snapGrid) return { x: round2(p.x), y: round2(p.y) };
+      const xf = xformRef.current;
+      return snapToGrid(p, xf ? xf.scale * view.zoom : 1, scaleFactor || 1);
+    };
     const setOriginTo = (id) => {
       const j = joints.find((jj) => jj.id === id);
       if (!j) return;
@@ -25159,7 +25520,9 @@ ${+period.toPrecision(4)}, 0`,
     const startProgramsFromDrawn = () => setPrograms(programs.map((p) => {
       const c = programCandidates.find((x) => x.key === (p.kind === "rotation" ? `link:${p.linkId}` : `joint:${p.jointId}`));
       if (!c) return p;
-      const knots = p.knots.map((kn) => [...kn]), N = knots.length - 1, d = +c.home.toFixed(6) - knots[0][1];
+      const knots = p.knots.map((kn) => [...kn]), N = knots.length - 1;
+      let d = +c.home.toFixed(6) - knots[0][1];
+      if (p.kind === "rotation") d -= 360 * Math.round(d / 360);
       knots[0][1] += d;
       if (clock.cycle) knots[N][1] += d;
       return { ...p, knots };
@@ -25815,14 +26178,18 @@ ${+period.toPrecision(4)}, 0`,
         ctx.globalAlpha = 1;
       }
       const realPerWorld = scaleFactor || 1;
-      const targetPx = 60;
-      const rawRealStep = targetPx / (eff || 1) * realPerWorld;
-      const stepExp = Math.floor(Math.log10(rawRealStep || 1));
-      const stepBase = Math.pow(10, stepExp);
-      const stepFrac = rawRealStep / stepBase;
-      const niceReal = (stepFrac < 1.5 ? 1 : stepFrac < 3.5 ? 2 : stepFrac < 7.5 ? 5 : 10) * stepBase;
-      ctx.strokeStyle = CT.grid;
+      const { major: niceReal, minor: minorReal } = gridSteps(eff, realPerWorld);
       ctx.lineWidth = 1;
+      if (snapGrid && JOINT_EDIT_STEPS.has(step3)) {
+        const gm = minorReal / realPerWorld * eff, per = Math.round(niceReal / minorReal);
+        const ox = SX(0), oy = SY(0);
+        if (gm > 4) {
+          ctx.strokeStyle = CT.subgrid;
+          for (let i = Math.ceil(-ox / gm); ox + i * gm < W; i++) if (i % per) line(ctx, ox + i * gm, 0, ox + i * gm, H);
+          for (let i = Math.ceil(-oy / gm); oy + i * gm < H; i++) if (i % per) line(ctx, 0, oy + i * gm, W, oy + i * gm);
+        }
+      }
+      ctx.strokeStyle = CT.grid;
       const g = niceReal / realPerWorld * eff;
       if (g > 8) {
         const gx0 = SX(0) % g, gy0 = SY(0) % g;
@@ -26828,11 +27195,11 @@ ${+period.toPrecision(4)}, 0`,
         const txt = `${fmt2(dist, 2)} ${unitLabel}  \u2220${fmt2(ang, 1)}\xB0`;
         const tw = ctx.measureText(txt).width + 8;
         ctx.fillStyle = CT.badgeBg;
-        ctx.fillRect(gx + 12, gy - 26, tw, 16);
+        ctx.fillRect(gx + 12, gy + 10, tw, 16);
         ctx.fillStyle = CT.accentPurple;
         ctx.textAlign = "left";
         ctx.textBaseline = "middle";
-        ctx.fillText(txt, gx + 16, gy - 18);
+        ctx.fillText(txt, gx + 16, gy + 18);
         ctx.textAlign = "start";
         ctx.textBaseline = "alphabetic";
       }
@@ -27354,6 +27721,14 @@ ${+period.toPrecision(4)}, 0`,
           ctx.fillStyle = color;
           ctx.fill();
         };
+        const linearDimEnds = (geo, text, color) => {
+          const { p1, p2, ux, uy, lineStart, lineEnd, outsideHeads, label } = geo;
+          const direction = outsideHeads ? 1 : -1;
+          line(ctx, lineStart.x, lineStart.y, lineEnd.x, lineEnd.y);
+          drawHead(p1.x, p1.y, direction * ux, direction * uy, color);
+          drawHead(p2.x, p2.y, -direction * ux, -direction * uy, color);
+          labelAt(label.x, label.y, text, color, label.rotation);
+        };
         const drawArc = (cx2, cy, a0, a1, color, r = 26, lw = 1.5, outsideHeads = false, arcPad = 0) => {
           let diff = a1 - a0;
           while (diff > Math.PI) diff -= TAU2;
@@ -27376,15 +27751,15 @@ ${+period.toPrecision(4)}, 0`,
           const A = lookup[d.a], B = lookup[d.b];
           if (!A || !B) return;
           const ax = SX(A.x), ay = SY(A.y), bx = SX(B.x), by = SY(B.y);
-          const angleText = `${fmt2(value, 1)}\xB0`;
+          const labelText = sketchDimLabel(d.type, value, unitLabel);
           ctx.save();
           ctx.font = "600 11px ui-monospace,monospace,sans-serif";
-          const labelWidth = ctx.measureText(angleText).width + 8;
+          const labelWidth = ctx.measureText(labelText).width + 8;
           ctx.restore();
           const geo = dimHandleGeom(d, A, B, SX, SY, lookup[d.c], lookup[d.d], labelWidth);
           if (!geo) return;
           const hovered = d.id != null && d.id === hoverDimId;
-          const drawAngleLabel = () => labelAt(geo.label.x, geo.label.y, angleText, color, geo.label.rotation);
+          const drawAngleLabel = () => labelAt(geo.label.x, geo.label.y, labelText, color, geo.label.rotation);
           const drawAngleArm = (from, to, angle) => {
             const ux = Math.cos(angle), uy = Math.sin(angle);
             const t0 = (SX(from.x) - geo.cx) * ux + (SY(from.y) - geo.cy) * uy;
@@ -27396,19 +27771,14 @@ ${+period.toPrecision(4)}, 0`,
           ctx.lineWidth = 1.25;
           ctx.setLineDash([8, 2, 2, 2]);
           if (d.type === "length") {
-            const dx = bx - ax, dy = by - ay, Ld = Math.hypot(dx, dy) || 1;
-            const ux = dx / Ld, uy = dy / Ld;
-            const { nx, ny, off, p1, p2 } = geo;
+            const { nx, ny, off } = geo;
             const gap2 = 4, over = 5, sgn = off < 0 ? -1 : 1, mag = Math.abs(off);
             ctx.setLineDash([]);
             ctx.lineWidth = hovered ? 1.6 : 1;
             line(ctx, ax + nx * gap2 * sgn, ay + ny * gap2 * sgn, ax + nx * (mag + over) * sgn, ay + ny * (mag + over) * sgn);
             line(ctx, bx + nx * gap2 * sgn, by + ny * gap2 * sgn, bx + nx * (mag + over) * sgn, by + ny * (mag + over) * sgn);
             ctx.lineWidth = hovered ? 2 : 1.25;
-            line(ctx, p1.x, p1.y, p2.x, p2.y);
-            drawHead(p1.x, p1.y, -ux, -uy, color);
-            drawHead(p2.x, p2.y, ux, uy, color);
-            labelAt((p1.x + p2.x) / 2, (p1.y + p2.y) / 2, `${fmt2(value, 2)} ${unitLabel}`, color);
+            linearDimEnds(geo, labelText, color);
           } else if (d.type === "horizontal") {
             const { off, p1, p2 } = geo;
             const gap2 = 4, over = 5, sgn = off < 0 ? -1 : 1;
@@ -27417,11 +27787,7 @@ ${+period.toPrecision(4)}, 0`,
             line(ctx, ax, ay - gap2 * sgn, ax, p1.y - over * sgn);
             line(ctx, bx, by - gap2 * sgn, bx, p2.y - over * sgn);
             ctx.lineWidth = hovered ? 2 : 1.25;
-            line(ctx, p1.x, p1.y, p2.x, p2.y);
-            const dirx = bx >= ax ? 1 : -1;
-            drawHead(p1.x, p1.y, -dirx, 0, color);
-            drawHead(p2.x, p2.y, dirx, 0, color);
-            labelAt((p1.x + p2.x) / 2, p1.y, `${fmt2(value, 2)} ${unitLabel}`, color);
+            linearDimEnds(geo, labelText, color);
           } else if (d.type === "vertical") {
             const { off, p1, p2 } = geo;
             const gap2 = 4, over = 5, sgn = off < 0 ? -1 : 1;
@@ -27430,11 +27796,7 @@ ${+period.toPrecision(4)}, 0`,
             line(ctx, ax + gap2 * sgn, ay, p1.x + over * sgn, ay);
             line(ctx, bx + gap2 * sgn, by, p2.x + over * sgn, by);
             ctx.lineWidth = hovered ? 2 : 1.25;
-            line(ctx, p1.x, p1.y, p2.x, p2.y);
-            const diry = by >= ay ? 1 : -1;
-            drawHead(p1.x, p1.y, 0, -diry, color);
-            drawHead(p2.x, p2.y, 0, diry, color);
-            labelAt(p1.x, (p1.y + p2.y) / 2, `${fmt2(value, 2)} ${unitLabel}`, color);
+            linearDimEnds(geo, labelText, color);
           } else if (d.type === "angle") {
             const r = geo.r;
             const refLen = Math.max(40, Math.hypot(bx - ax, by - ay) * 0.6, r + 8);
@@ -27555,7 +27917,7 @@ ${+period.toPrecision(4)}, 0`,
           ctx.setLineDash([]);
         }
       }
-    }, [joints, links, elements, img, imgOpacity, showImg, imgOrigin, view, resizeTick, step3, pendingLink, tool, placingJoint, hoverJoint, focus, hoverItem, solution, groundLink, driverKind, crankLink, driverJoint, linkNumbers, sliderNumbers, jointNames, theta2, s2, dimensions2, dimDraft, hoverDimId, hoverRef, angleMeasures, measureDraft, showAngleMeasures, unitLabel, scaleFactor, calibrating, calibPts, dark, pendingSlider, pendingGear, pendingCam, pairPick, pairCandidates, cursorWorld, isFrameLink, overlayMode, magnify, playing, fbdOn, dynamicsNow, effectiveLinks, explodeFactor, gravityOn, gravityMag, hoverFBD, showPlots, fullPaths, exportPaths, runShown, posCycle, traceJoints, traceIndices, refineTrace, showGhosts, showEquiv, showCamContact, fbdShowValues, thetaRange, sRange, deadPoints, resultsTab, balanceResult, balanceClassic, slotTravel, icNow, icMode, icBody, icStep, portsNow, maNow, centrodeOn, centrodeData, slipNow, traceRefineTick, showAxes, sliderDatums, showSliderDim]);
+    }, [joints, links, elements, img, imgOpacity, showImg, imgOrigin, view, resizeTick, step3, pendingLink, tool, placingJoint, hoverJoint, focus, hoverItem, solution, groundLink, driverKind, crankLink, driverJoint, linkNumbers, sliderNumbers, jointNames, theta2, s2, dimensions2, dimDraft, hoverDimId, hoverRef, angleMeasures, measureDraft, showAngleMeasures, unitLabel, scaleFactor, snapGrid, calibrating, calibPts, dark, pendingSlider, pendingGear, pendingCam, pairPick, pairCandidates, cursorWorld, isFrameLink, overlayMode, magnify, playing, fbdOn, dynamicsNow, effectiveLinks, explodeFactor, gravityOn, gravityMag, hoverFBD, showPlots, fullPaths, exportPaths, runShown, posCycle, traceJoints, traceIndices, refineTrace, showGhosts, showEquiv, showCamContact, fbdShowValues, thetaRange, sRange, deadPoints, resultsTab, balanceResult, balanceClassic, slotTravel, icNow, icMode, icBody, icStep, portsNow, maNow, centrodeOn, centrodeData, slipNow, traceRefineTick, showAxes, sliderDatums, showSliderDim]);
     useEffect(() => {
       syncCanvasCursor();
     });
@@ -27916,14 +28278,7 @@ ${+period.toPrecision(4)}, 0`,
     };
     const onFile = (e) => {
       const f = e.target.files?.[0];
-      if (!f) return;
-      const reader = new FileReader();
-      reader.onload = () => {
-        const im = new Image();
-        im.onload = () => setImg(im);
-        im.src = reader.result;
-      };
-      reader.readAsDataURL(f);
+      if (f) loadImageFromBlob(f, false);
     };
     const mobParts = useMemo(() => mobilityParts(joints, links), [joints, links]);
     const mob = mobParts.unknowns - mobParts.constraints;
@@ -28077,7 +28432,7 @@ ${+period.toPrecision(4)}, 0`,
       setStep("geometry");
       setLeftPanelOverride(true);
     }, []);
-    const stepHint = !leftPanelOpen && !showLaunch && step3 !== "solve" && !!stepStatus?.note && hiddenHint !== stepStatus.note && (!stepStatus.ok || stepStatus.warn || step3 === "topology" && !!(pendingSlider || pendingGear || pendingCam)) && !(step3 === "topology" && tool === "rigid" && pendingLink.length > 0);
+    const stepHint = !leftPanelOpen && !showLaunch && step3 !== "solve" && !!stepStatus?.note && hiddenHint !== stepStatus.note && (!stepStatus.ok || stepStatus.warn || step3 === "topology" && !!(pendingSlider || pendingGear || pendingCam)) && !(step3 === "topology" && tool === "rigid" && pendingLink.length > 0) && !(step3 === "geometry" && dimDraft);
     const goNext = () => {
       const i = STEPS.indexOf(step3);
       if (i < STEPS.length - 1) setStep(STEPS[i + 1]);
@@ -28093,6 +28448,7 @@ ${+period.toPrecision(4)}, 0`,
         items.push(["R / L / T", "rigid / linear / torsional"]);
       }
       if (JOINT_EDIT_STEPS.has(step3)) items.push(["M / G / D", "move / ground / delete the joint under the pointer"]);
+      if (JOINT_EDIT_STEPS.has(step3)) items.push([step3 === "topology" ? "Shift+G / Shift+R" : "Shift+G", step3 === "topology" ? "snap to grid / clear mechanism" : "snap to grid"]);
       if (canNext) items.push(["N", "next"]);
       if (step3 !== STEPS[0]) items.push(["B", "back"]);
       items.push(["1-5", "jump to step"]);
@@ -28108,6 +28464,7 @@ ${+period.toPrecision(4)}, 0`,
         items.push(["Drag canvas", "pan"]);
         if (step3 === "geometry" && !dimDraft && !calibrating) items.push(["Drag a dimension line", "reposition it"]);
       }
+      if (JOINT_EDIT_STEPS.has(step3) && tool === "move" && !repositionJoint) items.push(["Drag a joint", "move it"]);
       if (tool === "rigid" && pendingLink.length >= 2) items.push(["Middle-click / Enter", "finish link"]);
       if (step3 === "geometry" && dimDraft && dimDraft.pts.length >= DIM_NEED[dimDraft.type] && dimDraft.value !== "") items.push(["Middle-click / Enter", "apply dimension"]);
       if (step3 === "solve" && measureDraft && !fbd) items.push(["Middle-click / Enter", "done picking"]);
@@ -28115,6 +28472,8 @@ ${+period.toPrecision(4)}, 0`,
       return items;
     })();
     const reset = () => {
+      docHistory.endGroup();
+      cancelCanvasGesture();
       lastGoodSolutionRef.current = null;
       setOrigin(null);
       fitBoxRef.current = null;
@@ -28136,8 +28495,6 @@ ${+period.toPrecision(4)}, 0`,
       setRepositionJoint(null);
       setJointMenu(null);
       setLoadPick(null);
-      jointDragState.current = null;
-      alignGuideRef.current = null;
       setTheta2(0);
       setS2(0);
       setPlaying(false);
@@ -28213,7 +28570,7 @@ ${+period.toPrecision(4)}, 0`,
       imgOpacity,
       showImg,
       imgOrigin,
-      img: img ? img.src : null
+      img: imgSource
 
     });
     const snapshotRef = useRef(snapshot);
@@ -28229,6 +28586,9 @@ ${+period.toPrecision(4)}, 0`,
       data = checked.data;
       if (data.driverKind !== "rotation" && data.driverKind !== "translation") data = { ...data, driverKind: "rotation" };
       loadedNotEditedRef.current = true;
+      setLaunchDismissed(true);
+      setDocumentKey({});
+      cancelCanvasGesture();
       keepPoseRef.current = true;
       lastGoodSolutionRef.current = null;
       fitBoxRef.current = null;
@@ -28293,14 +28653,7 @@ ${+period.toPrecision(4)}, 0`,
       setShowFullPath(data.showFullPath ?? false);
       setPlaying(false);
       traceRef.current.clear();
-      if (data.img) {
-        const im = new Image();
-        im.onload = () => {
-          loadedNotEditedRef.current = true;
-          setImg(im);
-        };
-        im.src = data.img;
-      } else setImg(null);
+      setImgSource(data.img ?? null);
       setStep(landOn);
       return true;
     };
@@ -28311,6 +28664,7 @@ ${+period.toPrecision(4)}, 0`,
       lastIncomingRef.current = incoming.seq;
       if (incoming.shared) {
         if (applySnapshot(incoming.data) === false) return;
+        docHistory.reset();
         setDirty(true);
         setOrigin(null);
         flash("Shared mechanism opened", 2200);
@@ -28332,6 +28686,7 @@ ${+period.toPrecision(4)}, 0`,
         return;
       }
       if (applySnapshot({ ...incoming.data, scaleFactor, unitLabel, lengthUnit }, "drive") === false) return;
+      docHistory.endGroup();
       setDirty(true);
       setOrigin({ from: incoming.from || "Synthesizer", detail: incoming.source || null });
       flash(`${incoming.source || "Synthesized"} linkage loaded`, 2200);
@@ -28363,6 +28718,7 @@ ${+period.toPrecision(4)}, 0`,
           return;
         }
         if (applySnapshot(data) === false) return;
+        docHistory.reset();
         setDirty(false);
         setOrigin(null);
         flash("Mechanism loaded", 1800);
@@ -28372,6 +28728,7 @@ ${+period.toPrecision(4)}, 0`,
     };
     const loadPreset = (preset) => {
       if (applySnapshot(preset.data) === false) return false;
+      docHistory.endGroup();
       const traces = normalizeTraceJoints(preset.data.joints, preset.traceJoints ?? preset.traceJoint);
       setTraceJoints(traces);
       setShowFullPath(traces.length > 0);
@@ -28398,7 +28755,7 @@ ${+period.toPrecision(4)}, 0`,
       showAngleMeasures,
       gravityOn,
       gravityMag,
-      img,
+      imgSource,
       imgOpacity,
       showImg,
       imgOrigin,
@@ -28422,12 +28779,16 @@ ${+period.toPrecision(4)}, 0`,
       setDirty(true);
     }, docDeps);
     useEffect(() => {
-      if (!joints.length || recovery) return;
+      if (recovery) return;
+      if (!joints.length) {
+        if (launchDismissed) clearAutosave();
+        return;
+      }
       const id = setTimeout(() => {
         writeAutosave(snapshotRef.current());
       }, 800);
       return () => clearTimeout(id);
-    }, [...docDeps, recovery]);
+    }, [...docDeps, recovery, launchDismissed]);
     const geometryKey = useMemo(() => JSON.stringify([
       joints.map((j) => Object.fromEntries(Object.entries(j).filter(([k]) => !DYNAMICS_FIELDS.has(k)))),
       links.map((l) => [l.id, l.joints]),
@@ -28464,13 +28825,41 @@ ${+period.toPrecision(4)}, 0`,
         unmark();
       };
     }, [dirty, joints.length]);
-    const DOC_KEYS = ["joints", "links", "elements", "groundLink", "crankLink", "driverKind", "driverJoint", "dimensions", "angleMeasures", "scaleFactor", "unitLabel", "lengthUnit", "imgOrigin", "programs", "clock"];
-    const docNow = { joints, links, elements, groundLink, crankLink, driverKind: setupKind, driverJoint, dimensions: dimensions2, angleMeasures, scaleFactor, unitLabel, lengthUnit, imgOrigin, vibStart, programs, clock };
-    const history2 = useRef({ past: [], future: [], applying: false });
-    const docRef = useRef(null);
-    const [histTick, setHistTick] = useState(0);
-    const applyDoc = (d) => {
-      history2.current.applying = true;
+    const docNow = {
+      documentKey,
+      joints,
+      links,
+      elements,
+      groundLink,
+      crankLink,
+      driverKind: setupKind,
+      driverJoint,
+      driveMode,
+      programs,
+      clock,
+      dimensions: dimensions2,
+      angleMeasures,
+      scaleFactor,
+      unitLabel,
+      lengthUnit,
+      imgSource,
+      imgOrigin,
+      vibStart,
+      w2,
+      al2,
+      v2,
+      a2,
+      speed,
+      effort,
+      simSettings,
+      flywheel,
+      gravityOn,
+      gravityMag,
+      imgOpacity,
+      showImg,
+      origin
+    };
+    const applyDoc = (d, before) => {
       setJointsAsIs(d.joints);
       setLinks(d.links);
       setElements(d.elements ?? []);
@@ -28478,6 +28867,7 @@ ${+period.toPrecision(4)}, 0`,
       setCrankLink(d.crankLink);
       setDriverKind(d.driverKind);
       setDriverJoint(d.driverJoint);
+      setDriveMode(d.driveMode);
       setVibStart(d.vibStart ?? null);
       setPrograms(d.programs ?? []);
       setClock(d.clock ?? DEFAULT_CLOCK);
@@ -28486,78 +28876,83 @@ ${+period.toPrecision(4)}, 0`,
       setScaleFactor(d.scaleFactor);
       setUnitLabel(d.unitLabel);
       setLengthUnit(d.lengthUnit ?? null);
+      setImgSource(d.imgSource);
       setImgOrigin(d.imgOrigin);
+      if (d.documentKey !== before.documentKey) {
+        setDocumentKey(d.documentKey);
+        setW2(d.w2);
+        setAl2(d.al2);
+        setV2(d.v2);
+        setA2(d.a2);
+        setSpeed(d.speed);
+        setEffort(d.effort);
+        setSimSettings(d.simSettings);
+        setFlywheel(d.flywheel);
+        setGravityOn(d.gravityOn);
+        setGravityMag(d.gravityMag);
+        setImgOpacity(d.imgOpacity);
+        setShowImg(d.showImg);
+        setOrigin(d.origin);
+        setPlaying(false);
+        fitBoxRef.current = null;
+      }
+      if (d.driveMode !== "program" || !d.programs.some((p) => p.id === programEdit)) setProgramEdit(null);
+      cancelCanvasGesture();
       setPendingLink([]);
       setPendingSlider(null);
       setDimDraft(null);
       setMeasureDraft(null);
+      setPendingGear(null);
+      setPendingCam(null);
+      setPairPick(null);
+      setCursorWorld(null);
+      setRepositionJoint(null);
+      setJointMenu(null);
+      setLoadPick(null);
+      setCwPick(null);
+      setCalibrating(false);
+      setCalibPts([]);
       lastGoodSolutionRef.current = null;
     };
+    const docHistory = useDocHistory({
+      values: [
+        documentKey,
+        joints,
+        links,
+        elements,
+        crankLink,
+        setupKind,
+        driverJoint,
+        driveMode,
+        programs,
+        clock,
+        dimensions2,
+        angleMeasures,
+        scaleFactor,
+        unitLabel,
+        lengthUnit,
+        imgSource,
+        imgOrigin
+      ],
+      snapshot: () => docNow,
+      apply: applyDoc
+    });
+    const { undo, redo, canUndo, canRedo } = docHistory;
+    useUndoKeys(active && !showLaunch, undo, redo);
+    const { finishCanvasGesture } = useStableHandlers({ finishCanvasGesture: () => {
+      if (canvasPtrs.current.size || jointDragState.current || dimDragState.current) onPointerUp();
+    } });
     useEffect(() => {
-      const h = history2.current;
-      if (h.applying) {
-        h.applying = false;
-        docRef.current = docNow;
-        setHistTick((t) => t + 1);
-        return;
-      }
-      if (!docRef.current) {
-        docRef.current = docNow;
-        return;
-      }
-      if (DOC_KEYS.every((k) => docRef.current[k] === docNow[k])) {
-        docRef.current = docNow;
-        return;
-      }
-      h.future.length = 0;
-      const id = setTimeout(() => {
-        h.past.push(docRef.current);
-        if (h.past.length > 80) h.past.shift();
-        h.future.length = 0;
-        docRef.current = docNow;
-        setHistTick((t) => t + 1);
-      }, 400);
-      return () => clearTimeout(id);
-    }, [joints, links, elements, groundLink, crankLink, setupKind, driverJoint, dimensions2, angleMeasures, scaleFactor, unitLabel, lengthUnit, imgOrigin, vibStart, programs, clock]);
-    const undo = () => {
-      const h = history2.current;
-      if (docRef.current && DOC_KEYS.some((k) => docRef.current[k] !== docNow[k])) {
-        h.future.push(docNow);
-        applyDoc(docRef.current);
-        return;
-      }
-      if (!h.past.length) return;
-      h.future.push(docRef.current);
-      applyDoc(h.past.pop());
-    };
-    const redo = () => {
-      const h = history2.current;
-      if (docRef.current && DOC_KEYS.some((k) => docRef.current[k] !== docNow[k])) return;
-      if (!h.future.length) return;
-      h.past.push(docRef.current);
-      applyDoc(h.future.pop());
-    };
-    const pendingDocChange = !!docRef.current && DOC_KEYS.some((k) => docRef.current[k] !== docNow[k]);
-    const canUndo = pendingDocChange || history2.current.past.length > 0;
-    const canRedo = !pendingDocChange && history2.current.future.length > 0;
+      finishCanvasGesture();
+      if (!active) return;
+      window.addEventListener("blur", finishCanvasGesture);
+      return () => window.removeEventListener("blur", finishCanvasGesture);
+    }, [active, step3, finishCanvasGesture]);
     useEffect(() => {
       if (!active) return;
       const onKey = (e) => {
-        if (showExamples) return;
+        if (e.defaultPrevented || e.isComposing || isModalOpen()) return;
         const t = e.target;
-        if ((e.ctrlKey || e.metaKey) && !isTextEntry(t)) {
-          const k2 = e.key.toLowerCase();
-          if (k2 === "z" && !e.shiftKey) {
-            e.preventDefault();
-            undo();
-            return;
-          }
-          if (k2 === "y" || k2 === "z" && e.shiftKey) {
-            e.preventDefault();
-            redo();
-            return;
-          }
-        }
         if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
         if (e.key === "Enter") {
           if (step3 === "topology" && tool === "rigid" && pendingLink.length >= 2) {
@@ -28596,6 +28991,19 @@ ${+period.toPrecision(4)}, 0`,
             return;
           }
         }
+        if (e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && JOINT_EDIT_STEPS.has(step3) && !showLaunch) {
+          const sk = e.key.toLowerCase();
+          if (sk === "g") {
+            e.preventDefault();
+            setSnapGrid((v) => !v);
+            return;
+          }
+          if (sk === "r" && step3 === "topology") {
+            e.preventDefault();
+            reset();
+            return;
+          }
+        }
         if (e.altKey || e.shiftKey) return;
         const k = e.key.toLowerCase();
         if ((k === "m" || k === "g" || k === "d") && JOINT_EDIT_STEPS.has(step3)) {
@@ -28610,7 +29018,7 @@ ${+period.toPrecision(4)}, 0`,
             return;
           }
         }
-        if (step3 === "topology") {
+        if (step3 === "topology" || step3 === "geometry" && k === "m") {
           const picked = Object.keys(TOOL_META).find((t2) => TOOL_META[t2].key === k);
           if (picked) {
             e.preventDefault();
@@ -28620,11 +29028,72 @@ ${+period.toPrecision(4)}, 0`,
       };
       window.addEventListener("keydown", onKey);
       return () => window.removeEventListener("keydown", onKey);
-    }, [active, histTick, step3, canNext, showLaunch, showExamples, jointMenu, joints, tool, pendingLink, dimDraft, measureDraft, fbd]);
+    }, [active, step3, canNext, showLaunch, jointMenu, joints, tool, pendingLink, dimDraft, measureDraft, fbd]);
     const elementScopeNote = "With prescribed motion, this is the force or torque an element carries over the cycle (kinetostatics): the driver's \u03C9/\u03B1 or v/a stays fixed whatever the spring or damper does. Use it to size a spring against gravity, check a gas strut, or find peak damper force over a stroke. For motion caused by the element, apply a torque or force on the Drive step, then Simulate.";
     const dynamicsOk = !!dynamicsNow?.ok;
     const legendEl = useMemo(() => React.createElement("div", { style: S.legend }, React.createElement(Leg, { c: T.accent, t: driverKind === "clock" ? "programmed input" : isRotationDrive(driverKind) ? "crank (input link)" : "driven joint (input)" }), React.createElement(Leg, { c: T.accentBlue, t: "moving link" }), React.createElement(Leg, { c: T.ground, t: "ground (Link 1)" }), React.createElement(Leg, { c: T.red, t: "grounded joint" }), step3 === "solve" && traceJoints.map((id) => React.createElement(Leg, { key: `trace:${id}`, c: traceStyle(traceIndices.get(id), T).color, t: `trace: ${jointNames[id] || id}` })), step3 === "solve" && polyMode === "acceleration" && React.createElement(Leg, { c: T.accentBlue, t: "dashed = normal (centripetal)" }), step3 === "solve" && overlayMode === "vel" && React.createElement(Leg, { c: T.velOverlay, t: "resultant joint velocity" }), step3 === "solve" && overlayMode === "vel" && React.createElement(Leg, { c: T.velOverlay, t: "arc = link's \u03C9 (CCW+)" }), step3 === "solve" && overlayMode === "acc" && React.createElement(Leg, { c: T.accOverlay, t: "resultant (absolute) acceleration" }), step3 === "solve" && overlayMode === "acc" && React.createElement(Leg, { c: T.accOverlay, t: "arc = link's \u03B1 (CCW+)" }), step3 === "solve" && overlayMode === "acc" && React.createElement(Leg, { c: T.textMuted, t: React.createElement(React.Fragment, null, "pause & magnify a joint for a", React.createElement("sup", null, "n"), "/a", React.createElement("sup", null, "t")) }), step3 === "solve" && fbdOn && dynamicsOk && React.createElement(Leg, { c: T.forceOverlay, t: "joint reaction force" }), step3 === "solve" && fbdOn && dynamicsOk && React.createElement(Leg, { c: T.torqueColor, t: driverKind === "clock" ? "input efforts (programmed inputs)" : isRotationDrive(driverKind) ? "input torque (crank)" : "input force (driven slider)" }), step3 === "solve" && icsOn && !fbd && React.createElement(React.Fragment, null, React.createElement(Leg, { icon: "center", c: T.velOverlay, t: React.createElement(React.Fragment, null, "instant center I", React.createElement("sub", null, "jk")) }), React.createElement(Leg, { icon: "dot", c: T.velOverlay, t: "instant center on a joint" }), React.createElement(Leg, { icon: "edge", c: T.velOverlay, t: "out of view or at infinity" })), step3 === "solve" && centrodeOn && !fbd && React.createElement(React.Fragment, null, React.createElement(Leg, { icon: "dash", c: T.velOverlay, t: "fixed centrode" }), React.createElement(Leg, { c: T.velOverlay, t: "moving centrode" }), React.createElement(Leg, { icon: "edge", c: T.velOverlay, t: "runs on toward infinity" })), step3 === "solve" && (links.some((lk) => (lk.loads || []).length || lk.appliedT) || joints.some((j) => j.type === "slider" && ((j.loads || []).length || j.appliedT)) || gravityOn && (links.some((lk) => lk.mass != null) || joints.some((j) => j.type === "slider" && j.mass != null))) && React.createElement(Leg, { c: T.loadColor, t: "applied load / torque / weight (gravity)" }), step3 === "solve" && resultsTab === "balance" && !fbd && balanceClassic?.pathNow.length > 0 && React.createElement(Leg, { c: T.counterweightColor, t: "G: total mass center over the cycle" }), step3 === "solve" && resultsTab === "balance" && !fbd && balanceClassic?.pathNow.length > 0 && links.some((lk) => lk.cwMass > 0) && React.createElement(Leg, { c: T.textMuted, t: "dashed: G without counterweights" })), [S, T, driverKind, step3, traceJoints, traceIndices, jointNames, polyMode, overlayMode, fbdOn, dynamicsOk, icsOn, !!fbd, links, joints, gravityOn, resultsTab, balanceClassic, centrodeOn]);
     const staleWarning = useMemo(() => !readout.live.ok && React.createElement("div", { style: { ...S.hint, color: T.red, marginBottom: 10 } }, solveError(readout.live, joints, programNames), " Showing the last assembled pose below."), [readout.live, joints, S, T]);
+    const dimDraftControls = (gap2) => dimDraft && React.createElement("div", { style: { marginTop: gap2 } }, React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 8, marginBottom: 8 } }, React.createElement("div", { style: { display: "flex", gap: 4 } }, Array.from({ length: DIM_NEED[dimDraft.type] }).map((_, i) => React.createElement("div", { key: i, style: {
+      width: 18,
+      height: 18,
+      borderRadius: "50%",
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "center",
+      fontSize: 10,
+      fontWeight: 700,
+      background: i < dimDraft.pts.length ? T.accentGreen : "transparent",
+      color: i < dimDraft.pts.length ? "#fff" : T.textMuted,
+      border: `1.5px solid ${i < dimDraft.pts.length ? T.accentGreen : T.rowBorder}`
+    } }, i + 1))), React.createElement("div", { role: "status", style: { fontSize: 10.5, color: T.textSub } }, dimDraft.pts.length < DIM_NEED[dimDraft.type] ? dimDraft.type === "angle2" ? ["pick the vertex (hinge) joint", "pick a joint on arm 1", "pick a joint on arm 2"][dimDraft.pts.length] + (dimDraft.pts.length && hasTravelAxis(joints.find((j) => j.id === dimDraft.pts[0])) ? ", or its travel axis" : "") : `click point ${dimDraft.pts.length + 1} of ${DIM_NEED[dimDraft.type]}` + (DIM_CATEGORY[dimDraft.type] === "angular" && !dimDraft.pts.length ? ", or a travel axis" : "") : `picked ${dimDraft.pts.map((id) => refName(id, (k) => jointNames[k] || k)).join(" \u2192 ")}. Enter the value.`)), dimDraft.pts.length >= DIM_NEED[dimDraft.type] && React.createElement("label", null, React.createElement("div", { style: fieldLabel(T) }, dimDraft.type === "angle" || dimDraft.type === "anglev" || dimDraft.type === "angle2" ? "Value (degrees)" : `Value (${unitLabel})`), React.createElement(
+      "input",
+      {
+        type: "number",
+        step: "any",
+        value: dimDraft.value,
+        autoFocus: true,
+        onChange: (e) => setDimDraft((dd) => ({ ...dd, value: e.target.value })),
+        onKeyDown: (e) => {
+          if (e.key === "Enter") commitDim();
+        }
+      }
+    )), React.createElement("div", { style: { display: "flex", gap: 6, marginTop: 6 } }, React.createElement("button", { className: "btn pri", style: { flex: 1 }, disabled: dimDraft.pts.length < DIM_NEED[dimDraft.type] || dimDraft.value === "", onClick: commitDim }, "Apply"), React.createElement("button", { className: "btn", onClick: cancelDim }, "Cancel")));
+    const railButton = ({ id, icon, label, keyHint = null, tip, on = false, toggle = false, danger = false, disabled = false, onClick }) => React.createElement("div", { key: id, style: { position: "relative", display: "flex" } }, React.createElement(
+      "button",
+      {
+        className: "btn" + (danger ? " danger" : "") + (on && !toggle ? " on" : ""),
+        "aria-pressed": danger ? void 0 : on,
+        "aria-label": `${label}: ${tip}`,
+        disabled,
+        onClick,
+        onPointerEnter: () => setHoverTool(id),
+        onPointerLeave: () => setHoverTool((h) => h === id ? null : h),
+        onFocus: () => setHoverTool(id),
+        onBlur: () => setHoverTool((h) => h === id ? null : h),
+        style: {
+          padding: 6,
+          lineHeight: 0,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          ...toggle && on ? { background: T.accentBlue + "2b", borderColor: T.accentBlue, boxShadow: `inset 0 0 0 1px ${T.accentBlue}`, color: T.accentBlue } : null
+        }
+      },
+      React.createElement(Icon, { name: icon, size: 18 })
+    ), hoverTool === id && React.createElement("div", { role: "tooltip", style: {
+      position: "absolute",
+      left: "calc(100% + 8px)",
+      top: "50%",
+      transform: "translateY(-50%)",
+      zIndex: 6,
+      whiteSpace: "nowrap",
+      pointerEvents: "none",
+      fontSize: 11.5,
+      lineHeight: 1.3,
+      color: T.text,
+      padding: "5px 9px",
+      ...canvasPanel(T)
+    } }, React.createElement("b", { style: { color: T.text } }, label), keyHint && React.createElement("span", { style: { color: T.textMuted } }, " (", keyHint, ")"), React.createElement("span", { style: { color: T.textSub } }, ": ", tip)));
     return React.createElement(ThemeContext.Provider, { value: T }, React.createElement(FocusContext.Provider, { value: focusCtx }, React.createElement("div", { ref: rootRef, style: S.root }, React.createElement("header", { style: {
       ...S.head,
       ...narrow ? { padding: "8px 10px", gap: 8 } : null,
@@ -28856,6 +29325,7 @@ ${+period.toPrecision(4)}, 0`,
         summary: `${recovery.joints.length} joint${recovery.joints.length === 1 ? "" : "s"}${recovery.links?.length ? `, ${recovery.links.length} link${recovery.links.length === 1 ? "" : "s"}` : ""}`,
         onRestore: () => {
           if (applySnapshot(recovery) === false) return;
+          docHistory.reset();
           setRecovery(null);
           setDirty(true);
           setOrigin(null);
@@ -29006,7 +29476,7 @@ ${+period.toPrecision(4)}, 0`,
         numbers: linkNumbers,
         isFrameLink
       }
-    )), React.createElement(Section, { title: "Reference image" }, React.createElement(ImageControls, { fileRef, onFile, img, imgOpacity, setImgOpacity, clearImg: () => setImg(null), onPaste: pasteFromClipboard, showImg, setShowImg }), onSynthesize && React.createElement(React.Fragment, null, React.createElement("div", { style: S.secLabel }, "Or synthesize one"), React.createElement("button", { className: "btn", style: { width: "100%", marginBottom: 6, display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }, onClick: onSynthesize }, "Synthesize a linkage", React.createElement(Icon, { name: "arrowRight", size: 13 })), React.createElement("div", { style: { fontSize: 11.5, color: T.textMuted, lineHeight: 1.4, marginBottom: 14 } }, "Design a linkage from a path to trace, prescribed positions, a function, a quick-return ratio or a dwell, then analyze it here.")))), step3 === "geometry" && React.createElement(React.Fragment, null, React.createElement("label", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, marginBottom: 4 } }, React.createElement("span", { style: { fontSize: 12.5, color: T.textSub } }, "Physical unit"), React.createElement(
+    )), React.createElement(Section, { title: "Reference image" }, React.createElement(ImageControls, { fileRef, onFile, img, imgOpacity, setImgOpacity, clearImg: () => setImgSource(null), onPaste: pasteFromClipboard, showImg, setShowImg }), onSynthesize && React.createElement(React.Fragment, null, React.createElement("div", { style: S.secLabel }, "Or synthesize one"), React.createElement("button", { className: "btn", style: { width: "100%", marginBottom: 6, display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }, onClick: onSynthesize }, "Synthesize a linkage", React.createElement(Icon, { name: "arrowRight", size: 13 })), React.createElement("div", { style: { fontSize: 11.5, color: T.textMuted, lineHeight: 1.4, marginBottom: 14 } }, "Design a linkage from a path to trace, prescribed positions, a function, a quick-return ratio or a dwell, then analyze it here.")))), step3 === "geometry" && React.createElement(React.Fragment, null, React.createElement("label", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, marginBottom: 4 } }, React.createElement("span", { style: { fontSize: 12.5, color: T.textSub } }, "Physical unit"), React.createElement(
       "select",
       {
         value: lengthUnit ?? "",
@@ -29036,31 +29506,7 @@ ${+period.toPrecision(4)}, 0`,
     ))), React.createElement("div", { style: { display: "flex", gap: 6 } }, React.createElement("button", { className: "btn pri", style: { flex: 1 }, disabled: calibPts.length < 2, onClick: applyCalibration }, "Apply"), React.createElement("button", { className: "btn", onClick: () => {
       setCalibrating(false);
       setCalibPts([]);
-    } }, "Cancel"))), scaleFactor !== 1 && !calibrating && React.createElement("button", { className: "btn danger", style: { width: "100%", marginTop: 6 }, onClick: () => setScaleKeepingDims(1) }, "Reset scale"))), React.createElement(Section, { title: `Dimensions (${unitLabel}, \xB0)`, count: dimensions2.length || null }, React.createElement("div", { style: { marginBottom: 14, padding: 10, background: T.row, borderRadius: 4, border: `1px solid ${T.rowBorder}` } }, React.createElement("div", { style: { fontSize: 11.5, color: T.textSub, lineHeight: 1.45, marginBottom: 8 } }, dimDraft ? React.createElement(React.Fragment, null, React.createElement("b", null, DIM_LABEL[dimDraft.type]), " selected. Pick its joints or references on the canvas.") : "Pick a dimension type, then click what it measures on the canvas: joints, the origin, the x or y axis, or a slider's travel axis."), React.createElement("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 6 } }, React.createElement("button", { className: "btn" + (dimDraft?.type === "length" ? " on" : ""), title: "Length (aligned)", style: { display: "flex", justifyContent: "center" }, disabled: joints.length < 2, onClick: () => beginDim("length") }, React.createElement(Icon, { name: "dimAligned", size: 20 })), React.createElement("button", { className: "btn" + (dimDraft?.type === "horizontal" ? " on" : ""), title: "Horizontal distance", style: { display: "flex", justifyContent: "center" }, disabled: joints.length < 2, onClick: () => beginDim("horizontal") }, React.createElement(Icon, { name: "dimHoriz", size: 20 })), React.createElement("button", { className: "btn" + (dimDraft?.type === "vertical" ? " on" : ""), title: "Vertical distance", style: { display: "flex", justifyContent: "center" }, disabled: joints.length < 2, onClick: () => beginDim("vertical") }, React.createElement(Icon, { name: "dimVert", size: 20 })), React.createElement("button", { className: "btn" + (dimDraft?.type === "angle" ? " on" : ""), title: "Angle from the horizontal axis", style: { display: "flex", justifyContent: "center" }, disabled: joints.length < 2, onClick: () => beginDim("angle") }, React.createElement(Icon, { name: "dimAngleH", size: 20 })), React.createElement("button", { className: "btn" + (dimDraft?.type === "anglev" ? " on" : ""), title: "Angle from the vertical axis", style: { display: "flex", justifyContent: "center" }, disabled: joints.length < 2, onClick: () => beginDim("anglev") }, React.createElement(Icon, { name: "dimAngleV", size: 20 })), React.createElement("button", { className: "btn" + (dimDraft?.type === "angle2" ? " on" : ""), title: "Angle at a joint (vertex + 2 arms)", style: { display: "flex", justifyContent: "center" }, disabled: joints.length < 3, onClick: () => beginDim("angle2") }, React.createElement(Icon, { name: "dimAngle2", size: 20 }))), dimDraft && React.createElement("div", { style: { marginTop: 10 } }, React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 8, marginBottom: 8 } }, React.createElement("div", { style: { display: "flex", gap: 4 } }, Array.from({ length: DIM_NEED[dimDraft.type] }).map((_, i) => React.createElement("div", { key: i, style: {
-      width: 18,
-      height: 18,
-      borderRadius: "50%",
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      fontSize: 10,
-      fontWeight: 700,
-      background: i < dimDraft.pts.length ? T.accentGreen : "transparent",
-      color: i < dimDraft.pts.length ? "#fff" : T.textMuted,
-      border: `1.5px solid ${i < dimDraft.pts.length ? T.accentGreen : T.rowBorder}`
-    } }, i + 1))), React.createElement("div", { style: { fontSize: 10.5, color: T.textSub } }, dimDraft.pts.length < DIM_NEED[dimDraft.type] ? dimDraft.type === "angle2" ? ["pick the vertex (hinge) joint", "pick a joint on arm 1", "pick a joint on arm 2"][dimDraft.pts.length] + (dimDraft.pts.length && hasTravelAxis(joints.find((j) => j.id === dimDraft.pts[0])) ? ", or its travel axis" : "") : `click point ${dimDraft.pts.length + 1} of ${DIM_NEED[dimDraft.type]}` + (DIM_CATEGORY[dimDraft.type] === "angular" && !dimDraft.pts.length ? ", or a travel axis" : "") : `picked ${dimDraft.pts.map((id) => refName(id, (k) => jointNames[k] || k)).join(" \u2192 ")}. Enter the value.`)), dimDraft.pts.length >= DIM_NEED[dimDraft.type] && React.createElement("label", null, React.createElement("div", { style: fieldLabel(T) }, dimDraft.type === "angle" || dimDraft.type === "anglev" || dimDraft.type === "angle2" ? "Value (degrees)" : `Value (${unitLabel})`), React.createElement(
-      "input",
-      {
-        type: "number",
-        step: "any",
-        value: dimDraft.value,
-        autoFocus: true,
-        onChange: (e) => setDimDraft((dd) => ({ ...dd, value: e.target.value })),
-        onKeyDown: (e) => {
-          if (e.key === "Enter") commitDim();
-        }
-      }
-    )), React.createElement("div", { style: { display: "flex", gap: 6, marginTop: 6 } }, React.createElement("button", { className: "btn pri", style: { flex: 1 }, disabled: dimDraft.pts.length < DIM_NEED[dimDraft.type] || dimDraft.value === "", onClick: commitDim }, "Apply"), React.createElement("button", { className: "btn", onClick: cancelDim }, "Cancel")))), dimensions2.length > 0 && React.createElement("div", { style: S.specTable }, React.createElement("div", { style: S.specHead }, React.createElement("span", { style: { width: 54, flex: "0 0 54px" } }, "type"), React.createElement("span", { style: { flex: 1 } }, "ref"), React.createElement("span", null, "value")), dimensions2.map((d, i) => {
+    } }, "Cancel"))), scaleFactor !== 1 && !calibrating && React.createElement("button", { className: "btn danger", style: { width: "100%", marginTop: 6 }, onClick: () => setScaleKeepingDims(1) }, "Reset scale"))), React.createElement(Section, { title: `Dimensions (${unitLabel}, \xB0)`, count: dimensions2.length || null }, React.createElement("div", { style: { marginBottom: 14, padding: 10, background: T.row, borderRadius: 4, border: `1px solid ${T.rowBorder}` } }, React.createElement("div", { style: { fontSize: 11.5, color: T.textSub, lineHeight: 1.45 } }, dimDraft ? React.createElement(React.Fragment, null, React.createElement("b", null, DIM_LABEL[dimDraft.type]), " selected. Pick its joints or references on the canvas.") : "Pick a dimension type on the rail beside the canvas, then click what it measures: joints, the origin, the x or y axis, or a slider's travel axis."), dimDraftControls(10)), dimensions2.length > 0 && React.createElement("div", { style: S.specTable }, React.createElement("div", { style: S.specHead }, React.createElement("span", { style: { width: 54, flex: "0 0 54px" } }, "type"), React.createElement("span", { style: { flex: 1 } }, "ref"), React.createElement("span", null, "value")), dimensions2.map((d, i) => {
       const angular = DIM_CATEGORY[d.type] === "angular";
       const nm = (id) => refName(id, (k) => jointNames[k] || k);
       const ref = axisOwner(d.b) === d.a && (d.type === "angle" || d.type === "anglev") ? nm(d.b) : d.type === "angle2" && !d.d ? `${nm(d.a)}: ${nm(d.b)}, ${nm(d.c)}` : nm(d.a) + "\u2013" + nm(d.b) + (d.type === "angle2" ? ` / ${nm(d.c)}\u2013${nm(d.d)}` : "");
@@ -29083,7 +29529,6 @@ ${+period.toPrecision(4)}, 0`,
         unitLabel,
         repositionJoint,
         setRepositionJoint,
-        armReposition,
         onOpenGears: onDesignGears ? (aId, bId) => {
           const payload = gearPairPayload(joints, aId, bId, lengthUnit, scaleFactor, links, jointNames);
           if (!payload.ok) flash(payload.reason, 6e3, "problem");
@@ -29184,6 +29629,8 @@ ${+period.toPrecision(4)}, 0`,
         setPrograms,
         clock,
         setClock,
+        clockT,
+        setClockT,
         candidates: programCandidates,
         mob,
         nameOf: inputName,
@@ -29343,24 +29790,24 @@ ${+period.toPrecision(4)}, 0`,
       {
         value: camSource || "",
         onChange: (e) => setCamSource(e.target.value || null),
-        disabled: programMode || !isRotationDrive(driverKind),
-        title: programMode ? "Not with programmed inputs: a program goes to the Profiler from its own editor" : !isRotationDrive(driverKind) ? "Only a rotating drive has a periodic angle to hang a cam program's theta axis on" : void 0,
+        disabled: !programMode && !isRotationDrive(driverKind),
+        title: programMode ? "With programmed inputs, the cam turns once every period T" : !isRotationDrive(driverKind) ? "Only a rotating drive has a periodic angle to hang a cam program's theta axis on" : void 0,
         style: { width: 170 }
       },
       React.createElement("option", { value: "" }, "off"),
-      React.createElement("optgroup", { label: "Link angle" }, links.filter((l) => l.id !== crankLink).map((l) => React.createElement("option", { key: l.id, value: `link:${l.id}` }, "Link ", linkNumbers[l.id] ?? l.id))),
+      React.createElement("optgroup", { label: "Link angle" }, links.filter((l) => programMode || l.id !== crankLink).map((l) => React.createElement("option", { key: l.id, value: `link:${l.id}` }, "Link ", linkNumbers[l.id] ?? l.id))),
       React.createElement("optgroup", { label: "Slider travel" }, joints.filter((j) => j.type === "slider" && j.ground).map((j) => React.createElement("option", { key: j.id, value: `slider:${j.id}` }, jointNames[j.id] || j.id))),
       React.createElement("optgroup", { label: "Point, on an axis" }, joints.filter((j) => !j.ground).flatMap((j) => [
         React.createElement("option", { key: `${j.id}:x`, value: `point:${j.id}:x` }, jointNames[j.id] || j.id, " \xB7 horizontal"),
         React.createElement("option", { key: `${j.id}:y`, value: `point:${j.id}:y` }, jointNames[j.id] || j.id, " \xB7 vertical")
       ]))
-    )), !programMode && isRotationDrive(driverKind) && camSource && React.createElement(
+    )), (programMode || isRotationDrive(driverKind)) && camSource && React.createElement(
       "button",
       {
         className: "btn",
         style: { width: "100%", marginTop: 8, fontSize: 11, display: "flex", alignItems: "center", justifyContent: "center", gap: 8 },
-        disabled: sendingCam || !driveRange || !driverRef,
-        title: !driveRange ? void 0 : !driveRange.full ? "This drive does not complete a full revolution. Its program is an open, partial sweep, and the cam tool's importer needs one full, periodic cycle." : onSendCamProgram ? "Send this motion straight to the cam tool's importer" : "Download this motion as a .kinemotion follower program",
+        disabled: sendingCam || (programMode ? !!clockCamNote : !driveRange || !driverRef),
+        title: programMode ? clockCamNote ?? (onSendCamProgram ? "Send this motion straight to the cam tool's importer, as a cam that turns once every period T" : "Download this motion as a .kinemotion follower program, for a cam that turns once every period T") : !driveRange ? void 0 : !driveRange.full ? "This drive does not complete a full revolution. Its program is an open, partial sweep, and the cam tool's importer needs one full, periodic cycle." : onSendCamProgram ? "Send this motion straight to the cam tool's importer" : "Download this motion as a .kinemotion follower program",
         onClick: sendCamProgram
       },
       sendingCam && React.createElement(ButtonSpinner, null),
@@ -29416,7 +29863,7 @@ ${+period.toPrecision(4)}, 0`,
         onPointerCancel: onPointerUp,
         onContextMenu: onCanvasContextMenu
       }
-    ), step3 === "topology" && !showLaunch && React.createElement("div", { role: "toolbar", "aria-label": "Topology tools", style: {
+    ), JOINT_EDIT_STEPS.has(step3) && !showLaunch && React.createElement("div", { role: "toolbar", "aria-label": step3 === "topology" ? "Topology tools" : "Geometry tools", style: {
 
       position: "absolute",
       top: 10,
@@ -29427,63 +29874,64 @@ ${+period.toPrecision(4)}, 0`,
       gap: 5,
       padding: 5,
       ...canvasPanel(T)
-    } }, TOOL_GROUPS.map((g, gi) => React.createElement("div", { key: g.label, style: { display: "flex", flexDirection: "column", gap: 5 } }, gi > 0 && React.createElement("div", { "aria-hidden": "true", style: { height: 1, background: T.zoomBorder, margin: "1px 1px" } }), g.tools.map((t) => (
-
-      React.createElement("div", { key: t, style: { position: "relative", display: "flex" } }, React.createElement(
-        "button",
-        {
-          className: "btn" + (tool === t ? " on" : ""),
-          "aria-pressed": tool === t,
-          "aria-label": `${TOOL_META[t].label}: ${TOOL_META[t].tip}`,
-          onClick: () => setTool(t),
-          onPointerEnter: () => setHoverTool(t),
-          onPointerLeave: () => setHoverTool((h) => h === t ? null : h),
-          onFocus: () => setHoverTool(t),
-          onBlur: () => setHoverTool((h) => h === t ? null : h),
-          style: { padding: 6, lineHeight: 0, display: "flex", alignItems: "center", justifyContent: "center" }
-        },
-        React.createElement(Icon, { name: TOOL_META[t].icon, size: 18 })
-      ), hoverTool === t && React.createElement("div", { role: "tooltip", style: {
-        position: "absolute",
-        left: "calc(100% + 8px)",
-        top: "50%",
-        transform: "translateY(-50%)",
-        zIndex: 6,
-        whiteSpace: "nowrap",
-        pointerEvents: "none",
-        fontSize: 11.5,
-        lineHeight: 1.3,
-        color: T.text,
-        padding: "5px 9px",
-        ...canvasPanel(T)
-      } }, React.createElement("b", { style: { color: T.text } }, TOOL_META[t].label), React.createElement("span", { style: { color: T.textMuted } }, " (", TOOL_META[t].key.toUpperCase(), ")"), React.createElement("span", { style: { color: T.textSub } }, ": ", TOOL_META[t].tip)))
-    )))), React.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 5 } }, React.createElement("div", { "aria-hidden": "true", style: { height: 1, background: T.zoomBorder, margin: "1px 1px" } }), React.createElement("div", { style: { position: "relative", display: "flex" } }, React.createElement(
-      "button",
-      {
-        className: "btn danger",
-        "aria-label": "Clear mechanism: remove the whole mechanism",
-        onClick: reset,
-        onPointerEnter: () => setHoverTool("reset"),
-        onPointerLeave: () => setHoverTool((h) => h === "reset" ? null : h),
-        onFocus: () => setHoverTool("reset"),
-        onBlur: () => setHoverTool((h) => h === "reset" ? null : h),
-        style: { padding: 6, lineHeight: 0, display: "flex", alignItems: "center", justifyContent: "center" }
-      },
-      React.createElement(Icon, { name: "reset", size: 18 })
-    ), hoverTool === "reset" && React.createElement("div", { role: "tooltip", style: {
-      position: "absolute",
-      left: "calc(100% + 8px)",
-      top: "50%",
-      transform: "translateY(-50%)",
-      zIndex: 6,
-      whiteSpace: "nowrap",
-      pointerEvents: "none",
-      fontSize: 11.5,
-      lineHeight: 1.3,
-      color: T.text,
-      padding: "5px 9px",
-      ...canvasPanel(T)
-    } }, React.createElement("b", { style: { color: T.text } }, "Clear mechanism"), React.createElement("span", { style: { color: T.textSub } }, ": remove the whole mechanism"))))), step3 === "topology" && !leftPanelOpen && !showLaunch && tool === "rigid" && pendingLink.length > 0 && React.createElement("div", { style: {
+    } }, step3 === "topology" && TOOL_GROUPS.map((g, gi) => React.createElement("div", { key: g.label, style: { display: "flex", flexDirection: "column", gap: 5 } }, gi > 0 && React.createElement("div", { "aria-hidden": "true", style: { height: 1, background: T.zoomBorder, margin: "1px 1px" } }), g.tools.map((t) => railButton({
+      id: t,
+      icon: TOOL_META[t].icon,
+      label: TOOL_META[t].label,
+      keyHint: TOOL_META[t].key.toUpperCase(),
+      tip: TOOL_META[t].tip,
+      on: tool === t,
+      onClick: () => setTool(t)
+    })))), step3 === "geometry" && React.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 5 } }, DIM_TOOLS.map((d) => railButton({
+      id: "dim-" + d.type,
+      icon: d.icon,
+      label: d.label,
+      tip: d.tip,
+      on: dimDraft?.type === d.type,
+      disabled: joints.length < d.needs,
+      onClick: () => {
+        if (dimDraft?.type === d.type) cancelDim();
+        else {
+          if (tool === "move") setTool("pin");
+          beginDim(d.type);
+        }
+      }
+    }))), React.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 5 } }, React.createElement("div", { "aria-hidden": "true", style: { height: 1, background: T.zoomBorder, margin: "1px 1px" } }), railButton({
+      id: "move",
+      icon: TOOL_META.move.icon,
+      label: TOOL_META.move.label,
+      keyHint: TOOL_META.move.key.toUpperCase(),
+      tip: TOOL_META.move.tip,
+      on: tool === "move",
+      onClick: () => {
+        if (tool === "move") {
+          setTool("pin");
+          return;
+        }
+        setDimDraft(null);
+        setCalibrating(false);
+        setCalibPts([]);
+        setRepositionJoint(null);
+        setTool("move");
+      }
+    }), step3 === "topology" && railButton({
+      id: "delete",
+      icon: TOOL_META.delete.icon,
+      label: TOOL_META.delete.label,
+      keyHint: TOOL_META.delete.key.toUpperCase(),
+      tip: TOOL_META.delete.tip,
+      on: tool === "delete",
+      onClick: () => setTool(tool === "delete" ? "pin" : "delete")
+    })), React.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 5 } }, React.createElement("div", { "aria-hidden": "true", style: { height: 1, background: T.zoomBorder, margin: "1px 1px" } }), railButton({
+      id: "snap",
+      icon: "grid",
+      label: "Snap to grid",
+      keyHint: "Shift+G",
+      tip: "placed and moved joints land on the nearest grid division",
+      on: snapGrid,
+      toggle: true,
+      onClick: () => setSnapGrid((v) => !v)
+    }), step3 === "topology" && railButton({ id: "reset", icon: "reset", label: "Clear mechanism", keyHint: "Shift+R", tip: "remove the whole mechanism", danger: true, onClick: reset }))), step3 === "topology" && !leftPanelOpen && !showLaunch && tool === "rigid" && pendingLink.length > 0 && React.createElement("div", { style: {
       position: "absolute",
       top: 10,
       left: 62,
@@ -29502,13 +29950,23 @@ ${+period.toPrecision(4)}, 0`,
         onClick: commitLink
       },
       "Finish link"
-    ), React.createElement("button", { className: "btn", style: { padding: "6px 8px", fontSize: 11, lineHeight: "18px" }, onClick: cancelLink }, "Cancel"))), stepHint && React.createElement("div", { style: {
+    ), React.createElement("button", { className: "btn", style: { padding: "6px 8px", fontSize: 11, lineHeight: "18px" }, onClick: cancelLink }, "Cancel"))), step3 === "geometry" && !leftPanelOpen && !showLaunch && dimDraft && React.createElement("div", { style: {
       position: "absolute",
       top: 10,
-      left: step3 === "topology" ? 62 : 12,
+      left: 62,
+      zIndex: 4,
+      width: 220,
+      maxWidth: "calc(100% - 74px)",
+      boxSizing: "border-box",
+      padding: 6,
+      ...canvasPanel(T)
+    } }, React.createElement("div", { style: { fontSize: 11, color: T.textSub, lineHeight: 1.4, marginBottom: 6 } }, React.createElement("b", null, DIM_TOOLS.find((d) => d.type === dimDraft.type)?.label ?? DIM_LABEL[dimDraft.type])), dimDraftControls(0)), stepHint && React.createElement("div", { style: {
+      position: "absolute",
+      top: 10,
+      left: JOINT_EDIT_STEPS.has(step3) ? 62 : 12,
       zIndex: 4,
       width: 260,
-      maxWidth: `calc(100% - ${step3 === "topology" ? 74 : 24}px)`,
+      maxWidth: `calc(100% - ${JOINT_EDIT_STEPS.has(step3) ? 74 : 24}px)`,
       boxSizing: "border-box",
       display: "flex",
       alignItems: "flex-start",
@@ -29819,6 +30277,7 @@ ${+period.toPrecision(4)}, 0`,
         setPrograms,
         editingId: programEdit,
         setEditingId: setProgramEdit,
+        history: docHistory,
         clock,
         unitLabel,
         nameOf: inputName,
@@ -30335,7 +30794,7 @@ ${+period.toPrecision(4)}, 0`,
           return `Joint forces on Solve need a mass on every moving link. ${list} ${names2.length === 1 ? "has" : "have"} none yet.`;
         })() : null
       }
-    ), step3 === "topology" && React.createElement(React.Fragment, null, tool === "pin" && React.createElement(P, null, "One click places a ", React.createElement("b", null, "pin"), ": a revolute hinge joining two bodies and removing two degrees of freedom."), tool === "slider" && React.createElement(P, null, "Two clicks place a ", React.createElement("b", null, "slider"), " and set its guide line. Ground it and the rail is fixed to the frame. Leave it free and it becomes a pin in another link's slot, assigned under ", React.createElement("b", null, "Pin-in-slot"), "."), tool === "gear" && React.createElement(React.Fragment, null, React.createElement(P, null, "A ", React.createElement("b", null, "gear"), " takes two clicks: fixed axis, then pitch radius. Then click the gear it ", React.createElement("b", null, "meshes with"), ", unless the radius already snapped onto one."), React.createElement(P, null, "The last click pairs the gear. Until paired, it removes no degree of freedom and appears amber.")), tool === "cam" && React.createElement(React.Fragment, null, React.createElement(P, null, "A ", React.createElement("b", null, "cam"), " takes two clicks: fixed shaft, then base-circle radius (a starting size the designer can override). Then click the ", React.createElement("b", null, "follower it drives"), ": a grounded slider or any joint on the follower arm."), React.createElement(P, null, "The last click pairs the cam. Until paired with a follower, it removes no degree of freedom and appears amber.")), tool === "rigid" && React.createElement(React.Fragment, null, React.createElement(P, null, "Select 2\u20134 joints in order, then ", React.createElement("b", null, "Finish link"), " to create a binary, ternary or quaternary rigid link. Links are numbered by creation order. Connect every joint into the mechanism."), React.createElement("div", { style: { ...S.hint, marginBottom: 8 } }, React.createElement("b", null, "Middle-click"), " the canvas, or press ", React.createElement("b", null, "Enter"), ", to finish a link (2+ joints picked) without moving the pointer off the drawing.")), tool === "linear" && React.createElement(React.Fragment, null, React.createElement(P, null, "Click two joints to connect them with a linear spring or damper. The second click commits it. It pulls or pushes along the line between them. Either joint may be a grounded pin, acting as a fixed anchor. Set stiffness, rest length and damping on the Elements step."), React.createElement("div", { style: { ...S.hint, marginBottom: 8 } }, elementScopeNote)), tool === "torsional" && React.createElement(React.Fragment, null, React.createElement(P, null, "Add a torsional spring or damper between two links or a link and the frame. It reacts to their relative angle. Set stiffness, rest angle and damping on Elements."), React.createElement("div", { style: { ...S.hint, marginBottom: 8 } }, elementScopeNote)), tool === "ground" && React.createElement(P, null, "Click a joint to fix it to the frame, or click it again to release it. Grounding turns a chain of bars into a mechanism: without it, every link floats and the assembly has three extra degrees of freedom. A link with every joint grounded becomes the frame (Link 1). That is optional: one or more grounded joints suffice."), joints.some((j) => j.type === "slider" && !j.ground) && React.createElement(React.Fragment, null, React.createElement("div", { style: S.secLabel }, "Pin-in-slot (rotating guide)"), React.createElement(P, null, "A free slider is a ", React.createElement("b", null, "pin riding in a slot machined into another link"), ", such as a crank-shaper's crank pin in its slotted rocker. Select the slotted link in the panel opposite. The slider's guide then rotates with it, producing Coriolis acceleration. If the link's joints do not define a line through the slider, one click adds a ", React.createElement("b", null, "guide point"), " to define it."))), step3 === "geometry" && (img ? React.createElement(P, null, "Calibrate the image scale, then add exact ", React.createElement("b", null, "driving dimensions"), ". Calibration changes displayed lengths without moving joints, keeping the traced overlay aligned. Dimensions refine the geometry.") : React.createElement(P, null, "Use ", React.createElement("b", null, "driving dimensions"), " to set exact lengths and angles. Image calibration scales a traced drawing.")), (step3 === "elements" || step3 === "drive") && (solution.ok ? React.createElement(P, null, "It solves. ", React.createElement("b", null, "5 Solve"), " shows positions, velocities, accelerations", dynamicsEligible ? ", and joint forces" : "", ".") : React.createElement(P, null, solveError(solution, joints, programNames))), step3 === "solve" && !solution.ok && !lastGoodSolutionRef.current && React.createElement(P, null, solveError(solution, joints, programNames)), React.createElement("div", { style: { ...S.hint, marginTop: 10, display: "flex", flexDirection: "column", gap: 6 } }, React.createElement("div", { style: { display: "flex", flexWrap: "wrap", gap: "4px 12px" } }, shortcutHints.map(([key, desc]) => React.createElement("span", { key }, React.createElement("b", { style: { color: T.text } }, key), " ", desc))), React.createElement("div", { style: { display: "flex", flexWrap: "wrap", gap: "4px 12px" } }, mouseHints.map(([key, desc]) => React.createElement("span", { key }, React.createElement("b", { style: { color: T.text } }, key), " ", desc)))), legendEl)))))));
+    ), step3 === "topology" && React.createElement(React.Fragment, null, tool === "pin" && React.createElement(P, null, "One click places a ", React.createElement("b", null, "pin"), ": a revolute hinge joining two bodies and removing two degrees of freedom."), tool === "slider" && React.createElement(P, null, "Two clicks place a ", React.createElement("b", null, "slider"), " and set its guide line. Ground it and the rail is fixed to the frame. Leave it free and it becomes a pin in another link's slot, assigned under ", React.createElement("b", null, "Pin-in-slot"), "."), tool === "gear" && React.createElement(React.Fragment, null, React.createElement(P, null, "A ", React.createElement("b", null, "gear"), " takes two clicks: fixed axis, then pitch radius. Then click the gear it ", React.createElement("b", null, "meshes with"), ", unless the radius already snapped onto one."), React.createElement(P, null, "The last click pairs the gear. Until paired, it removes no degree of freedom and appears amber.")), tool === "cam" && React.createElement(React.Fragment, null, React.createElement(P, null, "A ", React.createElement("b", null, "cam"), " takes two clicks: fixed shaft, then base-circle radius (a starting size the designer can override). Then click the ", React.createElement("b", null, "follower it drives"), ": a grounded slider or any joint on the follower arm."), React.createElement(P, null, "The last click pairs the cam. Until paired with a follower, it removes no degree of freedom and appears amber.")), tool === "rigid" && React.createElement(React.Fragment, null, React.createElement(P, null, "Select 2\u20134 joints in order, then ", React.createElement("b", null, "Finish link"), " to create a binary, ternary or quaternary rigid link. Links are numbered by creation order. Connect every joint into the mechanism."), React.createElement("div", { style: { ...S.hint, marginBottom: 8 } }, React.createElement("b", null, "Middle-click"), " the canvas, or press ", React.createElement("b", null, "Enter"), ", to finish a link (2+ joints picked) without moving the pointer off the drawing.")), tool === "linear" && React.createElement(React.Fragment, null, React.createElement(P, null, "Click two joints to connect them with a linear spring or damper. The second click commits it. It pulls or pushes along the line between them. Either joint may be a grounded pin, acting as a fixed anchor. Set stiffness, rest length and damping on the Elements step."), React.createElement("div", { style: { ...S.hint, marginBottom: 8 } }, elementScopeNote)), tool === "torsional" && React.createElement(React.Fragment, null, React.createElement(P, null, "Add a torsional spring or damper between two links or a link and the frame. It reacts to their relative angle. Set stiffness, rest angle and damping on Elements."), React.createElement("div", { style: { ...S.hint, marginBottom: 8 } }, elementScopeNote)), tool === "move" && React.createElement(P, null, "Drag a ", React.createElement("b", null, "joint"), " to move it. The joint travels a fifth of the pointer's distance, for fine control. A joint named by a dimension follows its dimensions. Turn on ", React.createElement("b", null, "Snap to grid"), " to land on the grid."), tool === "delete" && React.createElement(P, null, "Click a ", React.createElement("b", null, "joint"), " to delete it. Every link, dimension and spring that uses it is removed too, and so is any gear or cam mounted on its shaft. Undo restores it."), tool === "ground" && React.createElement(P, null, "Click a joint to fix it to the frame, or click it again to release it. Grounding turns a chain of bars into a mechanism: without it, every link floats and the assembly has three extra degrees of freedom. A link with every joint grounded becomes the frame (Link 1). That is optional: one or more grounded joints suffice."), joints.some((j) => j.type === "slider" && !j.ground) && React.createElement(React.Fragment, null, React.createElement("div", { style: S.secLabel }, "Pin-in-slot (rotating guide)"), React.createElement(P, null, "A free slider is a ", React.createElement("b", null, "pin riding in a slot machined into another link"), ", such as a crank-shaper's crank pin in its slotted rocker. Select the slotted link in the panel opposite. The slider's guide then rotates with it, producing Coriolis acceleration. If the link's joints do not define a line through the slider, one click adds a ", React.createElement("b", null, "guide point"), " to define it."))), step3 === "geometry" && (img ? React.createElement(P, null, "Calibrate the image scale, then add exact ", React.createElement("b", null, "driving dimensions"), ". Calibration changes displayed lengths without moving joints, keeping the traced overlay aligned. Dimensions refine the geometry.") : React.createElement(P, null, "Use ", React.createElement("b", null, "driving dimensions"), " to set exact lengths and angles. Image calibration scales a traced drawing.")), (step3 === "elements" || step3 === "drive") && (solution.ok ? React.createElement(P, null, "It solves. ", React.createElement("b", null, "5 Solve"), " shows positions, velocities, accelerations", dynamicsEligible ? ", and joint forces" : "", ".") : React.createElement(P, null, solveError(solution, joints, programNames))), step3 === "solve" && !solution.ok && !lastGoodSolutionRef.current && React.createElement(P, null, solveError(solution, joints, programNames)), React.createElement("div", { style: { ...S.hint, marginTop: 10, display: "flex", flexDirection: "column", gap: 6 } }, React.createElement("div", { style: { display: "flex", flexWrap: "wrap", gap: "4px 12px" } }, shortcutHints.map(([key, desc]) => React.createElement("span", { key }, React.createElement("b", { style: { color: T.text } }, key), " ", desc))), React.createElement("div", { style: { display: "flex", flexWrap: "wrap", gap: "4px 12px" } }, mouseHints.map(([key, desc]) => React.createElement("span", { key }, React.createElement("b", { style: { color: T.text } }, key), " ", desc)))), legendEl)))))));
   }
 
   function steppedPlanetTrain(rpm = 100) {
@@ -32002,19 +32461,16 @@ ${+period.toPrecision(4)}, 0`,
     const gearHistory = useDocHistory({
       values: [design.pair, design.train, design.planetary, design.custom],
       snapshot: () => design,
-      apply: (d) => {
+      apply: (d, before) => {
         setPlaying(false);
         setProgress(0);
-        if (d.mode !== design.mode) {
+        if (d.mode !== before.mode) {
           setFocusMesh(-1);
           setView(null);
         }
         setDesign(d);
       }
     });
-    useEffect(() => {
-      gearHistory.rebase({ mode: design.mode });
-    }, [design.mode]);
     useUndoKeys(active, gearHistory.undo, gearHistory.redo);
     const resetMode = () => {
       setPlaying(false);
@@ -32037,6 +32493,7 @@ ${+period.toPrecision(4)}, 0`,
       return () => clearTimeout(id);
     }, [design, recovery]);
     const restoreRecovery = () => {
+      gearHistory.reset();
       setPlaying(false);
       setProgress(0);
       setFocusMesh(-1);
@@ -32078,7 +32535,9 @@ ${+period.toPrecision(4)}, 0`,
           setHandoffPair(p);
           setOrigin({ from: "the Analyzer", detail: `mesh ${(p.labels ?? p.jointIds).join(" and ")}${p.assumedMm ? ". Drawing units taken as mm." : ""}` });
         } else {
-          setDesign(parseDesign(JSON.stringify(incoming.data)));
+          const next = parseDesign(JSON.stringify(incoming.data));
+          gearHistory.reset();
+          setDesign(next);
           setView(null);
           setHandoffPair(null);
           setOrigin(null);
@@ -32125,6 +32584,7 @@ ${+period.toPrecision(4)}, 0`,
       try {
         if (file.size > 1e5) throw new Error("Choose a design smaller than 100 KB.");
         const next = parseDesign(await file.text());
+        gearHistory.reset();
         setPlaying(false);
         setProgress(0);
         setView(null);
@@ -35058,6 +35518,26 @@ ${+period.toPrecision(4)}, 0`,
     const [importedProgram, setImportedProgram] = useState(null);
     const [harmonics, setHarmonics] = useState(DEFAULT_HARMONICS);
     const [follower, setFollower] = useState(() => followerState(null));
+    const camDoc = () => ({ segments, geom, omega, unitLabel, progSource, importedRaw, importedProgram, harmonics, follower });
+    const camHistory = useDocHistory({
+      values: [segments, geom, omega, unitLabel, importedRaw, harmonics, follower],
+      snapshot: camDoc,
+      apply: (d, before) => {
+        const set = {
+          segments: setSegments,
+          geom: setGeom,
+          omega: setOmega,
+          unitLabel: setUnitLabel,
+          progSource: setProgSource,
+          importedRaw: setImportedRaw,
+          importedProgram: setImportedProgram,
+          harmonics: setHarmonics,
+          follower: setFollower
+        };
+        for (const k of Object.keys(set)) if (!Object.is(d[k], before[k])) set[k](d[k]);
+      }
+    });
+    const { reset: resetCamHistory } = camHistory;
     const [followerHelp, setFollowerHelp] = useState(false);
     const [resultsTab, setResultsTab] = useState("peaks");
     const [chartSet, setChartSet] = useState("svaj");
@@ -35112,28 +35592,31 @@ ${+period.toPrecision(4)}, 0`,
       }
       const landed = motionInCamUnits(doc2, linkage ? { scaleFactor: linkage.scaleFactor ?? 1, unitLabel } : null);
       const segs = extras.segments || null;
-      if (segs) {
-        setSegments(segs);
-        setProgSource("segments");
-      } else {
-        setImportedRaw(landed);
-        setImportedProgram(null);
-        setProgSource("imported");
-      }
       const rpm = extras.rpm ? +extras.rpm.toPrecision(6) : null;
-      if (rpm) setOmega(rpm);
       flash(`${label}: sizing geometry\u2026`, null);
       const t0 = performance.now();
       setTimeout(() => {
         const bits = applyImportedGeometry(landed, segs);
-        if (rpm) bits.push(`speed set to ${rpm} rpm`);
+        if (extras.fresh) resetCamHistory();
+        if (segs) {
+          setSegments(segs);
+          setProgSource("segments");
+        } else {
+          setImportedRaw(landed);
+          setImportedProgram(null);
+          setProgSource("imported");
+        }
+        if (rpm) {
+          setOmega(rpm);
+          bits.push(`speed set to ${rpm} rpm`);
+        }
         const wait = Math.max(0, MIN_SIZING_MS - (performance.now() - t0));
         setTimeout(() => {
           flash(bits.length ? `${label}: ${bits.join(", ")}` : label, 3600);
           onDone && onDone();
         }, wait);
       }, 0);
-    }, [flash, applyImportedGeometry, linkage, unitLabel]);
+    }, [flash, applyImportedGeometry, linkage, unitLabel, resetCamHistory]);
     const [stations, setStations] = useState(12);
     const [layers, setLayers] = useState(DEFAULT_LAYERS);
     const [showCharts, setShowCharts] = useState(true);
@@ -35454,29 +35937,6 @@ ${+period.toPrecision(4)}, 0`,
       }, 400);
       return () => clearTimeout(id);
     }, [segments, geom, omega, unitLabel, stations, layers, progSource, importedRaw, importedProgram, harmonics, fol, recovery, linkage]);
-    const camDoc = () => ({ segments, geom, omega, unitLabel, progSource, importedRaw, importedProgram, harmonics, follower });
-    const camHistory = useDocHistory({
-      values: [segments, geom, omega, unitLabel, importedRaw, harmonics, follower],
-      snapshot: camDoc,
-      apply: (d) => {
-        const now2 = camDoc();
-        const set = {
-          segments: setSegments,
-          geom: setGeom,
-          omega: setOmega,
-          unitLabel: setUnitLabel,
-          progSource: setProgSource,
-          importedRaw: setImportedRaw,
-          importedProgram: setImportedProgram,
-          harmonics: setHarmonics,
-          follower: setFollower
-        };
-        for (const k of Object.keys(set)) if (!Object.is(d[k], now2[k])) set[k](d[k]);
-      }
-    });
-    useEffect(() => {
-      camHistory.rebase({ progSource });
-    }, [progSource]);
     useUndoKeys(active, camHistory.undo, camHistory.redo);
     const restoreDesign = useCallback((d, name) => {
       const lockedOutput = linkage && outputFor({ mounting: linkage.locked.mounting });
@@ -35485,12 +35945,11 @@ ${+period.toPrecision(4)}, 0`,
         return;
       }
       d = camDesignInUnits(d, linkage ? { scaleFactor: linkage.scaleFactor ?? 1, unitLabel } : null);
+      resetCamHistory();
       setSegments(d.segments);
-      if (d.program) {
-        setImportedRaw(fourierSourceDoc(d.program));
-        setImportedProgram(d.program);
-        setHarmonics(d.program.harmonics);
-      }
+      setImportedRaw(d.program ? fourierSourceDoc(d.program) : null);
+      setImportedProgram(d.program ?? null);
+      setHarmonics(d.program?.harmonics ?? DEFAULT_HARMONICS);
       setProgSource(d.progSource);
       setGeom(linkage ? { ...DEFAULT_GEOM, ...d.geom, ...linkage.locked, family: "plate" } : { ...DEFAULT_GEOM, ...d.geom });
       if (d.omega != null) setOmega(d.omega);
@@ -35499,7 +35958,7 @@ ${+period.toPrecision(4)}, 0`,
       setTheta(0);
       setPlaying(false);
       flash(`Opened ${name}`, 3e3);
-    }, [linkage, flash, unitLabel]);
+    }, [linkage, flash, unitLabel, resetCamHistory]);
     const openMotionJson = useCallback((json, name, onDone) => {
       const done = () => onDone && onDone();
       const doc2 = readMotionDoc(json);
@@ -35524,8 +35983,8 @@ ${+period.toPrecision(4)}, 0`,
       const { segments: segs, rpm } = readProgramExtras(json);
       if (segs) {
         const target = linkage ? { scaleFactor: linkage.scaleFactor ?? 1, unitLabel } : null;
-        landImportedDoc(doc2, `Opened ${segs.length} segments`, onDone, { segments: segmentsInCamUnits(segs, doc2, target), rpm });
-      } else landImportedDoc(doc2, `Imported ${doc2.samples.length} samples`, onDone, { rpm });
+        landImportedDoc(doc2, `Opened ${segs.length} segments`, onDone, { segments: segmentsInCamUnits(segs, doc2, target), rpm, fresh: true });
+      } else landImportedDoc(doc2, `Imported ${doc2.samples.length} samples`, onDone, { rpm, fresh: true });
     }, [flash, landImportedDoc, restoreDesign, linkage, unitLabel]);
     const lastIncomingRef = useRef(0);
     const [origin, setOrigin] = useState(null);
@@ -35546,6 +36005,7 @@ ${+period.toPrecision(4)}, 0`,
       const done = () => onReady && onReady(incoming.seq);
       if (incoming.data?.kind === "campair") {
         const d = incoming.data;
+        resetCamHistory();
         const { unitLabel: lockedUnit, scaleFactor: lockedScale = 1, ...mount } = d.locked;
         setLinkage({ jointId: d.jointId, locked: mount, scaleFactor: lockedScale, followers: d.followers || [], conjugate: d.conjugate || null });
         if (lockedUnit) setUnitLabel(lockedUnit);
@@ -36034,6 +36494,7 @@ ${+period.toPrecision(4)}, 0`,
         summary: recovery.progSource === "imported" && recovery.importedRaw ? `cam, ${recovery.importedRaw.samples.length} imported samples` : `cam, ${recovery.segments.length} segment${recovery.segments.length === 1 ? "" : "s"}`,
         onRestore: () => {
           const saved = camDesignInUnits({ ...recovery, program: recovery.importedProgram });
+          resetCamHistory();
           setSegments(saved.segments);
           setGeom({ ...DEFAULT_GEOM, ...saved.geom });
           setOmega(saved.omega ?? 100);
@@ -40479,9 +40940,27 @@ ${+period.toPrecision(4)}, 0`,
     ));
   };
   var isEcho = (v, sent) => sent !== null && Math.abs(v - sent) <= 1e-9 * Math.max(1, Math.abs(sent));
+  var InputHistoryContext = React.createContext(null);
+  function useInputEditGroup() {
+    const history2 = React.useContext(InputHistoryContext);
+    const endGroup = history2?.endGroup;
+    const key = useRef(null);
+    const begin = () => {
+      key.current ?? (key.current = {});
+      history2?.beginGroup(key.current);
+    };
+    const end = useCallback((options) => {
+      if (!key.current) return;
+      endGroup?.(key.current, options);
+      key.current = null;
+    }, [endGroup]);
+    useEffect(() => () => end(), [end]);
+    return { begin, end };
+  }
   var useNumRaw = (v, on) => {
     const [raw, setRaw] = useState(String(v));
     const sent = useRef(null);
+    const edit = useInputEditGroup();
     useEffect(() => {
       if (isEcho(v, sent.current)) return;
       sent.current = null;
@@ -40492,17 +40971,40 @@ ${+period.toPrecision(4)}, 0`,
       setRaw(s);
       const n2 = parseFloat(s);
       if (s.trim() !== "" && isFinite(n2)) {
+        edit.begin();
         sent.current = n2;
         on(n2);
       }
     };
-    const onBlur = () => setRaw(String(isEcho(v, sent.current) ? sent.current : v));
-    return { value: raw, onChange, onBlur };
+    const onBlur = () => {
+      edit.end();
+      setRaw(String(isEcho(v, sent.current) ? sent.current : v));
+    };
+    return { value: raw, onChange, onBlur, onKeyDown: (e) => {
+      if (e.key === "Enter") edit.end();
+    } };
   };
   var RangeNum = ({ v, on, min, max, step: step3, mb = 14 }) => {
     const effMin = Math.min(parseFloat(min), v);
     const effMax = Math.max(parseFloat(max), v);
     const num7 = useNumRaw(v, on);
+    const { begin, end } = useInputEditGroup();
+    const pointer = useRef(null);
+    const finish = useCallback((e) => {
+      if (pointer.current == null || e.type !== "blur" && e.pointerId !== pointer.current) return;
+      pointer.current = null;
+      end({ afterCommit: true });
+    }, [end]);
+    useEffect(() => {
+      window.addEventListener("pointerup", finish);
+      window.addEventListener("pointercancel", finish);
+      window.addEventListener("blur", finish);
+      return () => {
+        window.removeEventListener("pointerup", finish);
+        window.removeEventListener("pointercancel", finish);
+        window.removeEventListener("blur", finish);
+      };
+    }, [finish]);
     return React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 8, marginBottom: mb } }, React.createElement(
       "input",
       {
@@ -40511,6 +41013,13 @@ ${+period.toPrecision(4)}, 0`,
         max: effMax,
         step: step3,
         value: v,
+        onPointerDown: (e) => {
+          if (e.isPrimary && e.button === 0) {
+            pointer.current = e.pointerId;
+            begin();
+          }
+        },
+        onLostPointerCapture: finish,
         onChange: (e) => on(parseFloat(e.target.value)),
         style: { flex: 1 }
       }
@@ -40981,7 +41490,7 @@ ${+period.toPrecision(4)}, 0`,
     const [drvSide, setDrvSide] = useState(-1);
     const [pivW, setPivW] = useState({ x: 0, y: 0 });
     const [pivZ, setPivZ] = useState({ x: 2, y: 0 });
-    const [snapToGrid, setSnapToGrid] = useState(false);
+    const [snapToGrid2, setSnapToGrid] = useState(false);
     const [hoverCanvasTool, setHoverCanvasTool] = useState(null);
     const [circuit, setCircuit] = useState(1);
     const [showCouplerCurve, setShowCouplerCurve] = useState(false);
@@ -41009,6 +41518,8 @@ ${+period.toPrecision(4)}, 0`,
     const [pathDraft, setPathDraft] = useState(null);
     const [pathDraftClosed, setPathDraftClosed] = useState(false);
     const [pathDrawArmed, setPathDrawArmed] = useState(false);
+    const pathDraftActive = mode === "path" && pathSub === "target" && pathDraft !== null;
+    const pathDrawingActive = pathDraftActive && pathDrawArmed;
     const drawFinalizedRef = useRef(false);
     const drawnTarget = (ctrl, closed) => {
       const dense = resamplePath(makePathDoc(ctrl, { closed }), 200, { spline: true });
@@ -41055,8 +41566,9 @@ ${+period.toPrecision(4)}, 0`,
       setPathDraft(null);
       setPathDrawArmed(false);
     };
-    useEscape(pathDraft !== null, cancelPathDraft);
+    useEscape(active && pathDraftActive, cancelPathDraft);
     const undoDraft = () => {
+      onUp();
       const h = draftHist.current;
       if (!h.past.length) {
         cancelPathDraft();
@@ -41070,6 +41582,7 @@ ${+period.toPrecision(4)}, 0`,
     const redoDraft = () => {
       const h = draftHist.current;
       if (!h.future.length) return;
+      onUp();
       h.past.push({ pts: pathDraft, closed: pathDraftClosed });
       const d = h.future.pop();
       setPathDraft(d.pts);
@@ -41086,8 +41599,6 @@ ${+period.toPrecision(4)}, 0`,
     const [fgGround, setFgGround] = useState(1);
     const [fgChebyshev, setFgChebyshev] = useState(true);
     const [fgPoints, setFgPoints] = useState(3);
-    const [fgSolution, setFgSolution] = useState(0);
-    const fgSolutionKeep = useRef(null);
     const [scStroke, setScStroke] = useState(3);
     const [scQ, setScQ] = useState(1.5);
     const [scK, setScK] = useState(0.5);
@@ -41255,6 +41766,14 @@ ${+period.toPrecision(4)}, 0`,
       return { x: p.x + pathArmLen * Math.cos(t), y: p.y + pathArmLen * Math.sin(t) };
     };
     const evalFunc = useMemo(() => compileFormula(fgFunc), [fgFunc]);
+    const fgInputs = useMemo(() => ({}), [fgX0, fgX1, fgT2a, fgT2b, fgT4a, fgT4b, fgGround, fgChebyshev, fgPoints, evalFunc]);
+    const [fgChoice, setFgChoice] = useState({ inputs: fgInputs, index: 0 });
+    const fgSolution = fgChoice.inputs === null || fgChoice.inputs === fgInputs ? fgChoice.index : 0;
+    if (fgChoice.inputs !== fgInputs) setFgChoice({ inputs: fgInputs, index: fgSolution });
+    const setFgSolution = (update, restoring = false) => setFgChoice((choice) => ({
+      inputs: restoring ? null : fgInputs,
+      index: typeof update === "function" ? update(choice.index) : update
+    }));
     const functionResult = useMemo(() => solveFunctionGen(evalFunc, {
       x0: fgX0,
       x1: fgX1,
@@ -41267,12 +41786,6 @@ ${+period.toPrecision(4)}, 0`,
       points: fgPoints,
       solution: fgSolution
     }), [fgX0, fgX1, fgT2a, fgT2b, fgT4a, fgT4b, fgGround, fgChebyshev, fgPoints, fgSolution, evalFunc]);
-    useEffect(() => {
-      setFgSolution(fgSolutionKeep.current ?? 0);
-    }, [fgX0, fgX1, fgT2a, fgT2b, fgT4a, fgT4b, fgGround, fgChebyshev, fgPoints, evalFunc]);
-    useEffect(() => {
-      fgSolutionKeep.current = null;
-    });
     const sliderResult = useMemo(() => {
       const L = scStroke, Q = scQ, lineY = 0, config = 1;
       if (!(L > 0)) return { ok: false, reason: "stroke" };
@@ -41936,11 +42449,13 @@ ${+period.toPrecision(4)}, 0`,
       pathCtrl
     ]);
     const closeDraftRef = useRef(null);
+    const canvasPointer = useRef(null);
     const onDown = (e) => {
+      if (canvasPointer.current !== null) return;
       const rect = canvasRef.current.getBoundingClientRect();
       const sx = e.clientX - rect.left, sy = e.clientY - rect.top;
       const world = toWorld(sx, sy);
-      if (pathDraft && e.button === 1) {
+      if (pathDraftActive && e.button === 1) {
         e.preventDefault();
         if (pathDraft.length >= 2) finalizePathDraft();
         return;
@@ -41949,23 +42464,25 @@ ${+period.toPrecision(4)}, 0`,
       draftDragBase.current = h && h.kind === "draftPt" ? { pts: pathDraft, closed: pathDraftClosed } : null;
       if (h) {
         setDrag({ ...h });
-        closeDraftRef.current = pathDrawArmed && h.kind === "draftPt" && h.idx === 0 && pathDraft.length >= 3 ? { sx, sy } : null;
-      } else if (pathDrawArmed) {
-        if (snapToGrid) {
+        closeDraftRef.current = pathDrawingActive && h.kind === "draftPt" && h.idx === 0 && pathDraft.length >= 3 ? { sx, sy } : null;
+      } else if (pathDrawingActive) {
+        if (snapToGrid2) {
           world.x = Math.round(world.x / GRID_SNAP_STEP) * GRID_SNAP_STEP;
           world.y = Math.round(world.y / GRID_SNAP_STEP) * GRID_SNAP_STEP;
         }
-        editDraft([...pathDraft, snapToGrid ? world : q4(world)]);
+        editDraft([...pathDraft, snapToGrid2 ? world : q4(world)]);
         closeDraftRef.current = null;
       } else {
         setDrag({ kind: "pan", sx, sy, panX: view.panX, panY: view.panY });
         closeDraftRef.current = null;
       }
+      canvasPointer.current = e.pointerId;
       e.currentTarget.setPointerCapture(e.pointerId);
     };
     const moveRafRef = useRef(null);
     const pendingMoveRef = useRef(null);
     const onMove = (e) => {
+      if (canvasPointer.current !== null && e.pointerId !== canvasPointer.current) return;
       const rect = canvasRef.current.getBoundingClientRect();
       pendingMoveRef.current = { sx: e.clientX - rect.left, sy: e.clientY - rect.top };
       if (moveRafRef.current != null) return;
@@ -41981,7 +42498,8 @@ ${+period.toPrecision(4)}, 0`,
           setView((v) => ({ ...v, panX: drag.panX + (sx - drag.sx), panY: drag.panY + (sy - drag.sy) }));
           return;
         }
-        if (snapToGrid) {
+        if (drag.kind !== "draftPt") docHistory.beginGroup(drag);
+        if (snapToGrid2) {
           world.x = Math.round(world.x / GRID_SNAP_STEP) * GRID_SNAP_STEP;
           world.y = Math.round(world.y / GRID_SNAP_STEP) * GRID_SNAP_STEP;
         }
@@ -42041,28 +42559,38 @@ ${+period.toPrecision(4)}, 0`,
       });
     };
     const onUp = (e) => {
+      const pointerId = canvasPointer.current;
+      if (pointerId === null || e && e.pointerId !== pointerId) return;
+      canvasPointer.current = null;
       if (moveRafRef.current != null) {
         cancelAnimationFrame(moveRafRef.current);
         moveRafRef.current = null;
       }
-      if (closeDraftRef.current && e) {
+      if (closeDraftRef.current && pathDraftActive && e?.type === "pointerup") {
         const rect = canvasRef.current.getBoundingClientRect();
         const ex = e.clientX - rect.left, ey = e.clientY - rect.top;
         const dx = ex - closeDraftRef.current.sx, dy = ey - closeDraftRef.current.sy;
         if (dx * dx + dy * dy < 36) finalizePathDraft(true);
       }
       closeDraftRef.current = null;
-      if (drag && drag.kind === "pan" && e && !pathDrawArmed) {
+      draftDragBase.current = null;
+      if (drag?.kind === "pan" && e?.type === "pointerup" && !pathDrawingActive) {
         const rect = canvasRef.current.getBoundingClientRect();
         const ex = e.clientX - rect.left, ey = e.clientY - rect.top;
         if (Math.hypot(ex - drag.sx, ey - drag.sy) <= 6) focusAt(ex, ey);
       }
+      if (drag) docHistory.endGroup(drag);
       setDrag(null);
-      if (e && e.currentTarget) try {
-        e.currentTarget.releasePointerCapture(e.pointerId);
-      } catch (_) {
-      }
+      const canvas = canvasRef.current;
+      if (canvas?.hasPointerCapture(pointerId)) canvas.releasePointerCapture(pointerId);
     };
+    const { finishCanvasGesture } = useStableHandlers({ finishCanvasGesture: () => onUp() });
+    useEffect(() => {
+      finishCanvasGesture();
+      if (!active) return;
+      window.addEventListener("blur", finishCanvasGesture);
+      return () => window.removeEventListener("blur", finishCanvasGesture);
+    }, [active, mode, pathSub, finishCanvasGesture]);
     const [focus, setFocus] = useState(null);
     const [hoverItem, setHoverItem] = useState(null);
     const focusCtx = useMemo(() => ({ focus, setFocus, setHover: setHoverItem }), [focus]);
@@ -42223,7 +42751,7 @@ ${+period.toPrecision(4)}, 0`,
         }
       };
       if (mode === "path" && pathSub === "target" && pathCtrl && !pathDraft) splinePts(pathCtrl, "ctrlPt");
-      if (mode === "path" && pathDraft) {
+      if (pathDraftActive) {
         if (pathDraft.length > 1) {
           const preview = resamplePath(makePathDoc(pathDraft, { closed: pathDraftClosed }), 96, { spline: true });
           if (preview) {
@@ -42239,7 +42767,7 @@ ${+period.toPrecision(4)}, 0`,
           }
         }
         splinePts(pathDraft, "draftPt");
-        if (pathDrawArmed && pathDraft.length >= 3) {
+        if (pathDrawingActive && pathDraft.length >= 3) {
           const p0 = pathDraft[0];
           ctx.strokeStyle = T.targetCol;
           ctx.lineWidth = 1.4;
@@ -43849,28 +44377,26 @@ ${+period.toPrecision(4)}, 0`,
       dwellDouble: setDwellDouble,
       dwellBeta2: setDwellBeta2,
       dwellSwing: setDwellSwing,
-      roEu: setRoE,
-      fgSolution: (v) => {
-        setFgSolution(v);
-        fgSolutionKeep.current = v;
-      }
+      roEu: setRoE
     };
     const histSnap = snapshot();
     const docHistory = useDocHistory({
-      values: Object.keys(HIST_SETTERS).filter((k) => k !== "mode").map((k) => histSnap[k]),
-      snapshot,
-      apply: (d) => {
-        const now2 = snapshotRef.current();
+      values: [...Object.keys(HIST_SETTERS).filter((k) => k !== "mode").map((k) => histSnap[k]), fgSolution],
+      snapshot: () => histSnap,
+      apply: (d, before) => {
+        onUp();
         loadedNotEditedRef.current = false;
-        for (const k of Object.keys(HIST_SETTERS)) if (!Object.is(d[k], now2[k])) HIST_SETTERS[k](d[k]);
+        for (const k of Object.keys(HIST_SETTERS)) if (!Object.is(d[k], before[k])) HIST_SETTERS[k](d[k]);
+        setFgSolution(d.fgSolution, true);
       }
     });
-    useEffect(() => {
-      docHistory.rebase({ mode });
-    }, [mode]);
-    const history2 = pathDraft !== null ? { undo: undoDraft, redo: redoDraft, canUndo: true, canRedo: draftHist.current.future.length > 0 } : docHistory;
+    const { beginGroup, endGroup } = docHistory;
+    const inputHistory = useMemo(() => ({ beginGroup, endGroup }), [beginGroup, endGroup]);
+    const history2 = pathDraftActive ? { undo: undoDraft, redo: redoDraft, canUndo: true, canRedo: draftHist.current.future.length > 0 } : docHistory;
     useUndoKeys(active, history2.undo, history2.redo);
     const applyDesign = (data) => {
+      onUp();
+      cancelPathDraft();
       loadedNotEditedRef.current = true;
       setOrigin(null);
       setMode(MODES[data.mode] ? data.mode : "guidance");
@@ -43935,8 +44461,7 @@ ${+period.toPrecision(4)}, 0`,
       setFgChebyshev(data.fgChebyshev ?? true);
       setFgPoints(data.fgPoints === 4 || data.fgPoints === 5 ? data.fgPoints : 3);
       const fgSol = Number.isInteger(data.fgSolution) && data.fgSolution >= 0 ? data.fgSolution : 0;
-      setFgSolution(fgSol);
-      fgSolutionKeep.current = fgSol;
+      setFgSolution(fgSol, true);
       setScStroke(data.scStroke ?? 3);
       setScQ(data.scQ ?? 1.5);
       setQrType(["slider", "fourbar", "draglink", "whitworth"].includes(data.qrType) ? data.qrType : "slider");
@@ -44078,9 +44603,9 @@ ${+period.toPrecision(4)}, 0`,
       return () => window.removeEventListener("keydown", onKey);
     }, [onClose, showMenu, showExamples, showHelp, showAbout, showFeedback, suggestRotate]);
     useEffect(() => {
-      if (!pathDraft || !active) return;
+      if (!pathDraftActive || !active) return;
       const onKey = (e) => {
-        if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+        if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || isModalOpen()) return;
         const t = e.target;
         if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
         if (e.key === "Enter" && pathDraft.length >= 2) {
@@ -44090,7 +44615,7 @@ ${+period.toPrecision(4)}, 0`,
       };
       window.addEventListener("keydown", onKey);
       return () => window.removeEventListener("keydown", onKey);
-    }, [pathDraft, pathDraftClosed, active]);
+    }, [pathDraft, pathDraftClosed, pathDraftActive, active]);
     const downloadGif = useCallback(async () => {
       const ok = mode === "guidance" ? guidanceMech ? guidanceMech.ok : guidanceResult.ok : mode === "path" ? pathActive.ok : mode === "function" ? functionResult.ok : mode === "dwell" ? !!(dwellResult && dwellResult.result.ok) : mode === "slider" ? qrGeneric ? !!(qrMech && qrMech.ok) : sliderResult.ok : false;
       if (!ok || gifBusy) return;
@@ -44337,6 +44862,7 @@ ${+period.toPrecision(4)}, 0`,
       if (!incoming || incoming.seq === lastIncomingRef.current) return;
       lastIncomingRef.current = incoming.seq;
       if (incoming.shared) {
+        docHistory.reset();
         applyDesign(incoming.data);
         flash("Shared design opened", 2600);
         return;
@@ -44361,6 +44887,7 @@ ${+period.toPrecision(4)}, 0`,
         return;
       }
       loadedNotEditedRef.current = true;
+      cancelPathDraft();
       setMode("path");
       setPathSub("target");
       drawFinalizedRef.current = false;
@@ -44381,6 +44908,7 @@ ${+period.toPrecision(4)}, 0`,
           flash("Could not read that as a path. Expected .kinepath JSON or x,y[,theta] CSV.", 4e3, "problem");
           return;
         }
+        cancelPathDraft();
         drawFinalizedRef.current = false;
         setPathTarget(doc2);
         setPathSub("target");
@@ -44391,6 +44919,7 @@ ${+period.toPrecision(4)}, 0`,
     const loadExamplePath = (raw) => {
       const doc2 = readPathDoc(raw);
       if (!doc2) return;
+      cancelPathDraft();
       setMode("path");
       setPathSub("target");
       drawFinalizedRef.current = false;
@@ -44451,6 +44980,7 @@ ${+period.toPrecision(4)}, 0`,
         T,
         summary: MODES[recovery.mode] || "linkage",
         onRestore: () => {
+          docHistory.reset();
           applyDesign(recovery);
           setRecovery(null);
         },
@@ -44470,7 +45000,7 @@ ${+period.toPrecision(4)}, 0`,
         style: { marginTop: 0, ...active2 ? null : { borderBottom: `2px solid ${T.border2}` } }
       }
     );
-    return React.createElement(FocusContext.Provider, { value: focusCtx }, React.createElement("div", { ref: rootRef, style: S.root }, React.createElement("header", { style: {
+    return React.createElement(InputHistoryContext.Provider, { value: inputHistory }, React.createElement(FocusContext.Provider, { value: focusCtx }, React.createElement("div", { ref: rootRef, style: S.root }, React.createElement("header", { style: {
       ...S.head,
       ...narrow ? { padding: "8px 10px", gap: 8 } : null,
       ...compact ? { flexWrap: "wrap", rowGap: 8 } : null
@@ -45151,10 +45681,12 @@ ${+period.toPrecision(4)}, 0`,
       "canvas",
       {
         ref: canvasRef,
-        style: { ...S.canvas, cursor: drag ? drag.kind === "pan" ? "grabbing" : "crosshair" : hover || pathDrawArmed ? "crosshair" : "grab" },
+        style: { ...S.canvas, cursor: drag ? drag.kind === "pan" ? "grabbing" : "crosshair" : hover || pathDrawingActive ? "crosshair" : "grab" },
         onPointerDown: onDown,
         onPointerMove: onMove,
         onPointerUp: onUp,
+        onPointerCancel: onUp,
+        onLostPointerCapture: onUp,
         onPointerLeave: () => setHover(null)
       }
     ), React.createElement("div", { style: { position: "absolute", top: 10, right: 10, zIndex: 2 } }, React.createElement(
@@ -45207,7 +45739,7 @@ ${+period.toPrecision(4)}, 0`,
       {
         id: "grid",
         icon: React.createElement(GridIcon, null),
-        on: snapToGrid,
+        on: snapToGrid2,
         label: "Snap to grid",
         tip: "Round every dragged point to the nearest grid division",
         click: () => setSnapToGrid((s) => !s)
@@ -45429,7 +45961,7 @@ ${+period.toPrecision(4)}, 0`,
         chartHidden: dwellChartHidden,
         onToggleChart: () => setDwellChartHidden((h) => !h)
       }
-    ) : qrGeneric ? React.createElement(MechResults, { r: qrMech, T, S }) : React.createElement(SliderResults, { r: sliderResult, T, S }))))));
+    ) : qrGeneric ? React.createElement(MechResults, { r: qrMech, T, S }) : React.createElement(SliderResults, { r: sliderResult, T, S })))))));
   }
 
   // ============================================================================
