@@ -131,11 +131,11 @@
   .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;box-sizing:border-box;vertical-align:middle;padding:8px 12px;border-radius:4px;border:1px solid #c8d0de;background:#eef1f6;color:#1a2236;font:600 12.5px ui-monospace,monospace,sans-serif;cursor:pointer;transition:.12s}
   button > svg{display:block;flex-shrink:0}
   .btn.tap{max-width:100%}
-  .btn:hover{border-color:#4f9dde}
+  .btn:hover:not(:disabled){border-color:#4f9dde}
   .btn:disabled{opacity:.4;cursor:not-allowed}
   .btn.pri{background:#4f9dde;color:#fff;border-color:#4f9dde}
   .btn.on{background:#2f9e6e;color:#fff;border-color:#2f9e6e}
-  .btn.danger:hover{border-color:#e0556b;color:#e0556b}
+  .btn.danger:hover:not(:disabled){border-color:#e0556b;color:#e0556b}
 
   .file-actions{--fa-line:#c8d0de;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;border:1px solid var(--fa-line);border-radius:6px;overflow:hidden}
   html[data-theme=dark] .file-actions{--fa-line:#283246}
@@ -8219,6 +8219,33 @@
     });
     return { ...shaking, torque, bearings };
   }
+  function loadOrders(loads, maxOrder = 12) {
+    const n2 = loads.Fsx.length - 1;
+    if (n2 < 8) return { ok: false, reason: "short" };
+    const series = [loads.Fsx, loads.Fsy, loads.Ms];
+    const peak = Math.max(...series.map((s) => cycleStats(s).peak));
+    const gap2 = Math.max(...series.map((s) => Math.abs(s[n2] - s[0])));
+    if (!(gap2 <= 1e-4 * peak)) return { ok: false, reason: "open" };
+    const top = Math.min(maxOrder, Math.floor((n2 - 1) / 2));
+    const coef = (s, k) => {
+      let a = 0, b = 0;
+      for (let i = 0; i < n2; i++) {
+        const ph = 2 * Math.PI * (k * i % n2) / n2;
+        a += s[i] * Math.cos(ph);
+        b += s[i] * Math.sin(ph);
+      }
+      return [2 * a / n2, 2 * b / n2];
+    };
+    const force = [], moment = [];
+    for (let k = 1; k <= top; k++) {
+      const [ax, bx] = coef(loads.Fsx, k), [ay, by] = coef(loads.Fsy, k), [am, bm] = coef(loads.Ms, k);
+      const P3 = ax * ax + ay * ay, Q = bx * bx + by * by, R = ax * bx + ay * by;
+      const mid = (P3 + Q) / 2, spread = Math.hypot((P3 - Q) / 2, R);
+      force.push({ k, amp: Math.sqrt(mid + spread), minor: Math.sqrt(Math.max(0, mid - spread)) });
+      moment.push({ k, amp: Math.hypot(am, bm) });
+    }
+    return { ok: true, n: n2, force, moment };
+  }
   function solveLeastSquares(cols, rhs, tol = 1e-9, { minNorm = false } = {}) {
     const n2 = cols.length, rows = rhs.length;
     const a = cols.map((c) => Float64Array.from(c)), b = Float64Array.from(rhs);
@@ -11034,6 +11061,7 @@
     onBalanceWeight,
     onApplyCompromise,
     onPlotTradeoff,
+    onPlotLocus,
     onCrankPlanes,
     staleWarning,
     legend,
@@ -11057,6 +11085,8 @@
     onFlywheelCs,
     vibration = null,
     onGoToRest,
+    onGoToEq,
+    onPlotMap,
     onRelease,
     onVibOffset,
     onVibDuration,
@@ -11334,6 +11364,36 @@
       const m = mu || 1, q = rot2 ? "\u03B8\u2082" : "s\u2082";
       const ang = (x) => rot2 ? `${fmtDeg(x, 2)}\xB0` : `${fmt2(x * scaleFactor, 3)} ${su}`;
       const intro = React.createElement("div", { style: { fontSize: 11.5, color: T.textMuted, lineHeight: 1.45, marginBottom: 8 } }, React.createElement("div", null, "Linearized about the static equilibrium ", q, "*."), React.createElement(Formula2, { lines: ["J q\u0308 + c q\u0307 + k q = F(t)"] }), React.createElement("div", null, React.createElement(HelpMathTerm, null, "q = ", q, " \u2212 ", q, "*"), ". Valid for small q."));
+      const map = vibration.map;
+      const restSection = map &&
+      React.createElement(
+        Section,
+        {
+          key: map.busy ? "busy" : "done",
+          title: "Rest positions",
+          count: map.ok ? map.equilibria.length : map.busy ? `${Math.round(map.progress * 100)}%` : null,
+          defaultOpen: !!map.ok && (map.equilibria.length > 1 || !(v && v.ok)),
+          info: React.createElement(InfoParas, null, React.createElement("div", null, "A rest position is where the net ", rot2 ? "torque" : "force", " on the input is zero. It is stable where the ", rot2 ? "torque" : "force", " pushes back (k > 0), a valley of the potential energy, and unstable where it pushes away (k < 0), a peak."), React.createElement("div", null, "The list covers ", map.ok && map.periodic ? "one turn of the input" : "the input's range", ", from the drawn pose. Click a row to move the input to that position. Only a stable one has a natural frequency."), React.createElement("div", null, React.createElement("strong", null, "Plot"), " draws the net ", rot2 ? "torque" : "force", " and the potential against ", q, ", with the positions marked."))
+        },
+        map.busy ? React.createElement("div", { role: "status", style: { fontSize: 11.5, color: T.textMuted, lineHeight: 1.45, display: "flex", alignItems: "center", gap: 8 } }, React.createElement(ButtonSpinner, null), "Finding rest positions\u2026 ", Math.round(map.progress * 100), "%") : !map.ok ? React.createElement("div", { style: { fontSize: 11.5, color: T.poiColor, lineHeight: 1.45 } }, map.message) : !map.equilibria.length ? React.createElement("div", { style: { fontSize: 11.5, color: T.textMuted, lineHeight: 1.45 } }, map.balanced ? `Balanced: the net ${rot2 ? "torque" : "force"} at rest is zero in every position, so the mechanism stays wherever it is put.` : `None in this range: the ${rot2 ? "torque" : "force"} at rest never balances.`) : React.createElement(
+          DynTable,
+          {
+            dense: true,
+            title: React.createElement(React.Fragment, null, rot2 ? "k (N\xB7m/rad)" : "k (N/m)", ", \u03C9", sub2("n"), " (rad/s)"),
+            accent: T.vibrationColor,
+            cols: [asIs(`${q}*`), "", asIs("k"), asIs(React.createElement(React.Fragment, null, "\u03C9", sub2("n")))],
+            onRowClick: (i) => onGoToEq?.(i),
+            rowTitle: `Move ${q} to this rest position`,
+            rows: map.equilibria.map((e) => [
+              ang(e.x),
+              e.stable ? "stable" : React.createElement("span", { style: { color: T.textMuted } }, "unstable"),
+              fmt2(rot2 ? e.k : e.k / m, 4),
+              e.wn != null ? fmt2(e.wn, 4) : "\u2014"
+            ])
+          }
+        ),
+        map.ok && React.createElement("button", { className: "btn", style: { width: "100%", marginTop: 8 }, onClick: onPlotMap }, "Plot")
+      );
       if (!vibration.eligible) {
         const noMass = links.filter((lk) => linkKin[lk.id] && !linkKin[lk.id].ground && lk.mass == null);
         const needs = [
@@ -11352,7 +11412,7 @@
         return React.createElement("div", { style: S.sectionBody }, intro, React.createElement("div", { style: { fontSize: 12, fontWeight: 700, color: T.text, marginBottom: 6 } }, "Needs"), needs.map((n2, i) => React.createElement("div", { key: i, style: { display: "flex", gap: 8, alignItems: "flex-start", marginBottom: 8, fontSize: 11.5, lineHeight: 1.45, color: n2.ok ? T.textMuted : T.text } }, React.createElement("span", { style: { color: n2.ok ? T.resVal : T.textMuted, fontWeight: 700, width: 12, flexShrink: 0 } }, n2.ok ? "\u2713" : "\u25CB"), React.createElement("span", { style: { flex: 1, minWidth: 0 } }, n2.text, !n2.ok && n2.fix && React.createElement("button", { className: "btn", style: { display: "block", marginTop: 4, padding: "3px 8px", fontSize: 10.5 }, onClick: n2.fix[1] }, n2.fix[0])))));
       }
       if (!v) return React.createElement("div", { style: S.sectionBody }, intro);
-      if (!v.ok) return React.createElement("div", { style: S.sectionBody }, intro, React.createElement("div", { style: { fontSize: 11.5, color: T.poiColor, lineHeight: 1.45 } }, v.message));
+      if (!v.ok) return React.createElement("div", { style: S.sectionBody }, intro, React.createElement("div", { style: { fontSize: 11.5, color: T.poiColor, lineHeight: 1.45 } }, v.message), restSection && React.createElement("div", { style: { marginTop: 10 } }, restSection));
       const col = T.vibrationColor;
       const rows = [
         [`${q}*, equilibrium`, ang(v.x)],
@@ -11379,7 +11439,7 @@
         },
         vibration.busy && React.createElement(ButtonSpinner, null),
         vibration.busy ? "Simulating\u2026" : "Release and simulate"
-      ), React.createElement("div", { style: { fontSize: 10, color: T.textMuted, marginTop: 4, lineHeight: 1.45 } }, "Sets ", React.createElement(HelpMathTerm, null, q, " = ", q, "* + offset"), " and ", React.createElement(HelpMathTerm, null, rot2 ? "\u03C9\u2082" : "v\u2082", " = 0"), " on Drive, then runs Simulate for the shared Drive duration.", v.period && vibration.duration > 0 ? ` ${fmt2(vibration.duration, 2)} s \u2248 ${fmt2(vibration.duration / v.period, 1)} oscillations at the linear period of ${fmt2(v.period, 3)} s.` : ""), a && React.createElement("div", { style: { marginTop: 10 } }, React.createElement("div", { style: { fontSize: 12, fontWeight: 700, color: T.text, marginBottom: 4 } }, "From the run"), React.createElement("div", { style: S.specTable }, !f && React.createElement(KinRow, { k: "period", v: a.period ? `${fmt2(a.period, 4)} s` : "not enough cycles", col }), !f && dT != null && React.createElement(KinRow, { k: "vs linear", v: `${dT >= 0 ? "+" : "\u2212"}${fmt2(Math.abs(dT) * 100, 2)}%`, col }), React.createElement(KinRow, { k: `max |${q} \u2212 ${q}*|`, v: swing(a.swing).slice(1), col, last: true })), React.createElement("div", { style: { fontSize: 10, color: T.textMuted, marginTop: 4, lineHeight: 1.45 } }, f ? "After the transient decays, the run should settle at the steady amplitude above if the linear model holds." : dT == null ? `A period needs two crossings of ${q}* in the same direction, about 1.25 periods${v.period ? ` (${fmt2(1.25 * v.period, 2)} s)` : ""}. Run longer or reduce the damping.` : Math.abs(dT) < 0.01 ? "Within 1% of the linear period: the linear model holds at this amplitude." : `${dT > 0 ? "Longer" : "Shorter"} than the linear period: the amplitude is too large for the linear model.`)), React.createElement("label", { style: { display: "flex", alignItems: "flex-start", gap: 8, marginTop: 10, fontSize: 12, color: T.textSub, lineHeight: 1.4 } }, React.createElement("input", { type: "checkbox", checked: !!vibration.overlay, onChange: (e) => onVibOverlay?.(e.target.checked), style: { marginTop: 2 } }), React.createElement("span", null, "Show the linear prediction on the ", q, " plot (dashed).")));
+      ), React.createElement("div", { style: { fontSize: 10, color: T.textMuted, marginTop: 4, lineHeight: 1.45 } }, "Sets ", React.createElement(HelpMathTerm, null, q, " = ", q, "* + offset"), " and ", React.createElement(HelpMathTerm, null, rot2 ? "\u03C9\u2082" : "v\u2082", " = 0"), " on Drive, then runs Simulate for the shared Drive duration.", v.period && vibration.duration > 0 ? ` ${fmt2(vibration.duration, 2)} s \u2248 ${fmt2(vibration.duration / v.period, 1)} oscillations at the linear period of ${fmt2(v.period, 3)} s.` : ""), a && React.createElement("div", { style: { marginTop: 10 } }, React.createElement("div", { style: { fontSize: 12, fontWeight: 700, color: T.text, marginBottom: 4 } }, "From the run"), React.createElement("div", { style: S.specTable }, !f && React.createElement(KinRow, { k: "period", v: a.period ? `${fmt2(a.period, 4)} s` : "not enough cycles", col }), !f && dT != null && React.createElement(KinRow, { k: "vs linear", v: `${dT >= 0 ? "+" : "\u2212"}${fmt2(Math.abs(dT) * 100, 2)}%`, col }), React.createElement(KinRow, { k: `max |${q} \u2212 ${q}*|`, v: swing(a.swing).slice(1), col, last: true })), React.createElement("div", { style: { fontSize: 10, color: T.textMuted, marginTop: 4, lineHeight: 1.45 } }, f ? "After the transient decays, the run should settle at the steady amplitude above if the linear model holds." : dT == null ? `A period needs two crossings of ${q}* in the same direction, about 1.25 periods${v.period ? ` (${fmt2(1.25 * v.period, 2)} s)` : ""}. Run longer or reduce the damping.` : Math.abs(dT) < 0.01 ? "Within 1% of the linear period: the linear model holds at this amplitude." : `${dT > 0 ? "Longer" : "Shorter"} than the linear period: the amplitude is too large for the linear model.`)), React.createElement("label", { style: { display: "flex", alignItems: "flex-start", gap: 8, marginTop: 10, fontSize: 12, color: T.textSub, lineHeight: 1.4 } }, React.createElement("input", { type: "checkbox", checked: !!vibration.overlay, onChange: (e) => onVibOverlay?.(e.target.checked), style: { marginTop: 2 } }), React.createElement("span", null, "Show the linear prediction on the ", q, " plot (dashed).")), restSection && React.createElement("div", { style: { marginTop: 10 } }, restSection));
     })(), activeTab === "balance" && (() => {
       const name = (id) => jointNames?.[id] ?? id;
       const linkName = (id) => `Link ${numbers[id] ?? "?"}`;
@@ -11497,7 +11557,7 @@
           {
             title: r.mode === "check" ? "Balance check" : "Balance summary",
             count: pctTxt,
-            info: React.createElement(InfoParas, null, React.createElement("div", null, "Before and After are the cycle loads without and with the counterweights. \u0394 % is the change from Before to After. It reads \u2014 when Before is zero."), React.createElement("div", null, "The radius runs from the fixed pivot to the counterweight's mass center. A floating link measures it from its first defining joint. The angle is counterclockwise from the named link direction. It reads \u2014 at zero radius, where it is undefined."), React.createElement("div", null, "The shaking force is the magnitude of the net inertial force on the frame. The bearing load is the peak resultant at a fixed joint, after summing the reactions of all attached links."), React.createElement("div", null, React.createElement("strong", null, "Plots"), " compares the force, its components and the moment."))
+            info: React.createElement(InfoParas, null, React.createElement("div", null, "Before and After are the cycle loads without and with the counterweights. \u0394 % is the change from Before to After. It reads \u2014 when Before is zero."), React.createElement("div", null, "The radius runs from the fixed pivot to the counterweight's mass center. A floating link measures it from its first defining joint. The angle is counterclockwise from the named link direction. It reads \u2014 at zero radius, where it is undefined."), React.createElement("div", null, "The shaking force is the magnitude of the net inertial force on the frame. The bearing load is the peak resultant at a fixed joint, after summing the reactions of all attached links."), React.createElement("div", null, React.createElement("strong", null, "Plots"), " compares the force, its components and the moment. ", React.createElement("strong", null, "Locus"), " draws the force vector's tip over the turn."))
           },
           React.createElement("div", { style: S.specTable }, r.placements.map((q) => React.createElement(React.Fragment, { key: q.linkId }, React.createElement(KinRow, { k: linkName(q.linkId), v: `${sig(q.cwMass)} kg`, col: T.counterweightColor, focus: { kind: "link", id: q.linkId } }), positionRows(q))), React.createElement(KinRow, { k: "added mass", v: `${sig(added)} kg`, col: T.counterweightColor, last: true })),
           long.map((q) => warn(`${linkName(q.linkId)}: arm ${fmt2(q.radius / q.linkLength, 1)} \xD7 its length`, `long:${q.linkId}`)),
@@ -11513,8 +11573,39 @@
           ))),
           r.fullyBalanced && warn("Force fully balanced", "full"),
           F1.rms > F0.rms * (1 + 1e-9) && warn("Force worse than with none: lower the masses or tick fewer links", "worse"),
-          btnRow(React.createElement(React.Fragment, null, React.createElement("button", { className: "btn", style: btn, onClick: onCompareBalance }, "Plots"), React.createElement("button", { className: "btn danger", style: btn, onClick: onRemoveBalance, disabled: !!balanceBusy }, "Remove all")))
+          btnRow(React.createElement(React.Fragment, null, React.createElement("button", { className: "btn", style: btn, onClick: onCompareBalance }, "Plots"), React.createElement("button", { className: "btn", style: btn, onClick: onPlotLocus }, "Locus"))),
+          React.createElement("button", { className: "btn danger", style: { width: "100%", marginTop: 6 }, onClick: onRemoveBalance, disabled: !!balanceBusy }, "Remove all")
         );
+      })(), r && (() => {
+        const ord = r.orders;
+        const info = React.createElement(InfoParas, null, React.createElement("div", null, "Each row is one harmonic of the cycle. Order k goes round k times per crank turn, so 1\xD7 turns at the crank's speed."), React.createElement("div", null, "The force value is the most force that order puts on the frame. It traces an ellipse, and this is its long half-axis. The moment value is its amplitude."), React.createElement("div", null, "The last row, when shown, is the largest single order above the table."), React.createElement("div", null, "A counterweight on the crank changes only the 1\xD7 rows."));
+        if (!ord?.before?.ok || !ord?.after?.ok) return React.createElement(Section, { title: "Harmonic orders", defaultOpen: false, info }, muted("The loads do not repeat after one crank turn, so they have no orders.", 0));
+        const table = (key, title, color) => {
+          const b = ord.before[key], a = ord.after[key];
+          const big = Math.max(...b.map((x) => x.amp), ...a.map((x) => x.amp));
+          if (!(big > 0)) return null;
+          const zero = (v) => v < 1e-6 * big ? 0 : v;
+          let top = 2;
+          b.forEach((x, i) => {
+            if (x.k <= 8 && Math.max(x.amp, a[i].amp) >= 1e-3 * big) top = Math.max(top, x.k);
+          });
+          const rest = (list) => list.slice(top).reduce((m, x) => Math.max(m, x.amp), 0);
+          const rb = zero(rest(b)), ra = zero(rest(a));
+          const row2 = (label, v0, v1) => [label, num7(v0), num7(v1), balancePercentChange(v0, v1)];
+          return React.createElement("div", { key, style: { marginTop: key === "force" ? 0 : 8 } }, React.createElement(
+            DynTable,
+            {
+              title,
+              accent: color,
+              cols: ["order", "before", "after", "\u0394 %"],
+              rows: [
+                ...b.slice(0, top).map((x, i) => row2(`${x.k}\xD7`, zero(x.amp), zero(a[i].amp))),
+                ...Math.max(rb, ra) >= 1e-3 * big ? [row2(React.createElement("span", { title: `The largest single order from ${top + 1}\xD7 up` }, `${top + 1}\xD7 and up`), rb, ra)] : []
+              ]
+            }
+          ));
+        };
+        return React.createElement(Section, { title: "Harmonic orders", defaultOpen: false, info }, table("force", "Shaking force (N)", T.accent), table("moment", `Shaking moment about ${about} (N\xB7m)`, T.torqueColor));
       })(), !r && carries && !balanceBusy && React.createElement("button", { className: "btn danger", style: { width: "100%", marginBottom: 10 }, onClick: onRemoveBalance }, "Remove all"), (() => {
         const st = balanceStudy?.ok ? balanceStudy : null, c = balanceCompromise;
         const strategies = st ? [
@@ -11874,8 +11965,10 @@
     return React.createElement("div", { style: { marginBottom: 12 } }, React.createElement("div", { style: { fontSize: 12, fontWeight: 700, color: T.text, marginBottom: 4 } }, title), React.createElement("div", { style: S.specTable }, rows.map(([k, v, col], i) => React.createElement(KinRow, { key: k, k, v, col, last: i === rows.length - 1 }))), note && React.createElement("div", { style: { fontSize: 11.5, color: T.textMuted, lineHeight: 1.45, marginTop: 4 } }, note));
   };
   var asIs = (s) => React.createElement("span", { style: { textTransform: "none" } }, s);
-  var DynTable = ({ title, cols, rows, accent, dense = false, rowFocus = null, onRowClick = null }) => {
+  var DynTable = ({ title, cols, rows, accent, dense = false, rowFocus = null, onRowClick = null, rowTitle = null }) => {
     const T = useTheme(), S = makeStyles(T), fx = useFocusLink();
+    const [hot, setHot] = useState(null);
+    const clickable = (ri) => !!onRowClick && (rowFocus ? !!rowFocus[ri] : true);
     const cellPadding = dense ? "4px 3px" : RESULT_TABLE.cellPadding, headerPadding = dense ? "3px 3px" : RESULT_TABLE.headerPadding;
     return React.createElement("div", { style: S.specTable }, title && React.createElement("div", { style: {
       padding: RESULT_TABLE.titlePadding,
@@ -11900,7 +11993,7 @@
       {
         key: ri,
         ...rowFocus?.[ri] ? focusProps(fx, rowFocus[ri].kind, rowFocus[ri].id) : {},
-        ...onRowClick && rowFocus?.[ri] ? {
+        ...clickable(ri) ? {
           tabIndex: 0,
           onClick: () => onRowClick(ri),
           onKeyDown: (e) => {
@@ -11908,11 +12001,13 @@
               e.preventDefault();
               onRowClick(ri);
             }
-          }
+          },
+          ...rowFocus ? null : { title: rowTitle || void 0, onMouseEnter: () => setHot(ri), onMouseLeave: () => setHot((h) => h === ri ? null : h) }
         } : {},
         style: {
           ...rowFocus?.[ri] && fx?.focus?.kind === rowFocus[ri].kind && fx.focus.id === rowFocus[ri].id ? { background: T.accent + "14" } : null,
-          ...onRowClick && rowFocus?.[ri] ? { cursor: "pointer" } : null
+          ...hot === ri ? { background: T.accent + "14" } : null,
+          ...clickable(ri) ? { cursor: "pointer" } : null
         }
       },
       row2.map((cell, ci) => React.createElement("td", { key: ci, style: {
@@ -12533,16 +12628,54 @@
     const pad = (hi - lo) * 0.08;
     lo -= pad;
     hi += pad;
-    const [x0, x1] = chart.xRange || [xs[0], xs[xs.length - 1]];
-    const yTicks = logY ? decadeTicks(lo, hi) : niceTicks(lo, hi, 4);
-    const xTicks = niceTicks(x0, x1, 6);
-    const yLabels = logY || chart.yTickFormat ? null : tickLabels(yTicks);
-    const yTickText = (t, i) => logY ? decadeLabel(t) : chart.yTickFormat ? chart.yTickFormat(t) : yLabels[i];
+    let [x0, x1] = chart.xRange || [xs[0], xs[xs.length - 1]];
+    if (chart.equalAspect && !chart.xRange) {
+      let a = Infinity, b = -Infinity;
+      for (const s of chart.series) for (const v of s.xs || xs) if (isFinite(v)) {
+        a = Math.min(a, v);
+        b = Math.max(b, v);
+      }
+      if (chart.fromZero) {
+        a = Math.min(a, 0);
+        b = Math.max(b, 0);
+      }
+      if (!(isFinite(a) && isFinite(b))) {
+        a = 0;
+        b = 1;
+      }
+      if (Math.abs(b - a) < 1e-9) {
+        a -= 1;
+        b += 1;
+      }
+      const px = (b - a) * 0.08;
+      x0 = a - px;
+      x1 = b + px;
+    }
     const xTickText = (t) => xTickFormat ? xTickFormat(t) : Math.round(t);
-    const yChars = yTicks.reduce((m, t, i) => Math.max(m, String(yTickText(t, i)).length), 1);
-    const xHalf = xTicks.length ? String(xTickText(xTicks[0])).length * TICK_CHAR_W / 2 + 2 : 0;
-    const need = Math.ceil(Math.max(MARGIN_MIN, TICK_GAP + 3 + yChars * TICK_CHAR_W, xHalf));
     const group = React.useContext(ChartMargin);
+    const frame = (xa, xb, ya, yb) => {
+      const yT = logY ? decadeTicks(ya, yb) : niceTicks(ya, yb, 4);
+      const xT = niceTicks(xa, xb, 6);
+      const yL = logY || chart.yTickFormat ? null : tickLabels(yT);
+      const yText = (t, i) => logY ? decadeLabel(t) : chart.yTickFormat ? chart.yTickFormat(t) : yL[i];
+      const yChars = yT.reduce((m, t, i) => Math.max(m, String(yText(t, i)).length), 1);
+      const xHalf = xT.length ? String(xTickText(xT[0])).length * TICK_CHAR_W / 2 + 2 : 0;
+      const need2 = Math.ceil(Math.max(MARGIN_MIN, TICK_GAP + 3 + yChars * TICK_CHAR_W, xHalf));
+      const ml2 = Math.max(need2, group?.ml || 0);
+      return { yTicks: yT, xTicks: xT, yTickText: yText, need: need2, ml: ml2, iw: W - ml2 - mr };
+    };
+    let fr = frame(x0, x1, lo, hi);
+    if (chart.equalAspect && fr.iw > 0 && ih > 0) {
+      for (let pass2 = 0; pass2 < 3; pass2++) {
+        const u = Math.max((x1 - x0) / fr.iw, (hi - lo) / ih), cx2 = (x0 + x1) / 2, cy = (lo + hi) / 2;
+        x0 = cx2 - u * fr.iw / 2;
+        x1 = cx2 + u * fr.iw / 2;
+        lo = cy - u * ih / 2;
+        hi = cy + u * ih / 2;
+        fr = frame(x0, x1, lo, hi);
+      }
+    }
+    const { yTicks, xTicks, yTickText, need, ml, iw } = fr;
     const chartId = useRef(null);
     if (chartId.current == null) chartId.current = ++chartIds;
     const report = group?.report, drop = group?.drop;
@@ -12550,8 +12683,6 @@
       report?.(chartId.current, need);
     }, [report, need]);
     React.useLayoutEffect(() => () => drop?.(chartId.current), [drop]);
-    const ml = Math.max(need, group?.ml || 0);
-    const iw = W - ml - mr;
     const SX = (v) => ml + (v - x0) / (x1 - x0 || 1) * iw;
     const SY = (v) => mt + ih - (v - lo) / (hi - lo || 1) * ih;
     const indexAt = (e) => {
@@ -12561,7 +12692,26 @@
       if (frac < 0 || frac > 1) return null;
       return nearestSampleIndex(xs, x0 + frac * (x1 - x0));
     };
-    const onMove = (e) => setHoverIdx(indexAt(e));
+    const planeAt = (e) => {
+      const r = e.currentTarget.getBoundingClientRect();
+      const px = (e.clientX - r.left) / r.width * W, py = (e.clientY - r.top) / r.height * H;
+      let best = null, bd = Infinity;
+      for (const s of chart.series) {
+        const sx = s.xs || xs;
+        for (let i = 0; i < s.values.length; i++) {
+          const v = s.values[i];
+          if (v == null || !isFinite(v) || !isFinite(sx[i])) continue;
+          const d = (SX(sx[i]) - px) ** 2 + (SY(ty(v)) - py) ** 2;
+          if (d < bd) {
+            bd = d;
+            best = i;
+          }
+        }
+      }
+      return best;
+    };
+    const pointAt = chart.equalAspect ? planeAt : indexAt;
+    const onMove = (e) => setHoverIdx(pointAt(e));
     const selectedIndex = Math.max(0, Math.min(xs.length - 1, hoverIdx ?? nearestSampleIndex(xs, markerX ?? xs[0]) ?? 0));
     const onKey = (e) => {
       if (!onPick || !xs.length) return;
@@ -12602,19 +12752,24 @@
         k = e + 1;
       }
       return { name: s.name, color: s.color, dash: s.dash, d, marks };
-    }), [chart.series, xs, W, H, lo, hi, logY, yFloor, clip]);
+    }), [chart.series, xs, W, H, lo, hi, x0, x1, ml, logY, yFloor, clip]);
     const points = useMemo(() => chart.series.filter((s) => s.mode === "points").map((s) => ({
       name: s.name,
       color: s.color,
-      pts: Array.from(s.values, (v, i) => [SX((s.xs || xs)[i]), SY(ty(v))]).filter(([, y]) => isFinite(y))
-    })), [chart.series, xs, W, H, lo, hi, logY, yFloor]);
+      r: s.r,
+
+      pts: Array.from(s.values, (v, i) => {
+        const t = ty(v);
+        return [SX((s.xs || xs)[i]), SY(clip ? Math.min(Math.max(t, clipLo), clipHi) : t)];
+      }).filter(([, y]) => isFinite(y))
+    })), [chart.series, xs, W, H, lo, hi, x0, x1, ml, logY, yFloor, clip]);
     const reading = readoutIdx != null;
     const fmtV = chart.valueFormat || fmtValue;
     const valueWidths = useMemo(() => reading ? chart.series.map((s) => s.mode === "points" ? 0 : s.values.reduce((w, v) => Math.max(w, fmtV(v).length), 1)) : null, [reading, chart.series, fmtV]);
     const valueSpan = (s, i) => React.createElement("span", { style: { fontSize: 11, color: T.text, fontVariantNumeric: "tabular-nums", minWidth: `${valueWidths[i]}ch`, textAlign: "right", display: "inline-block" } }, fmtV(s.values[readoutIdx]));
     const swatch = (s) => s.mode === "points" ? React.createElement("span", { style: { width: 6, height: 6, borderRadius: "50%", background: s.color, opacity: 0.8, flexShrink: 0 } }) : s.dash ? React.createElement("span", { style: { width: 12, height: 0, borderTop: `2.5px dashed ${s.color}`, flexShrink: 0 } }) : React.createElement("span", { style: { width: 12, height: 2.5, background: s.color, borderRadius: 2, flexShrink: 0 } });
     const gridLegend = reading && chart.series.length > 4;
-    return React.createElement("div", { style: { display: "flex", flexDirection: "column", flex: 1, minHeight: 0 } }, React.createElement("div", { style: { display: "flex", alignItems: "baseline", gap: 8, marginBottom: 2, flex: "0 0 auto", ...reading ? { flexWrap: "wrap", rowGap: 2 } : null } }, React.createElement("span", { style: { fontSize: 12, fontWeight: 700, color: T.text } }, chart.label ?? chart.title), React.createElement("span", { style: { fontSize: 10.5, color: T.textMuted } }, chart.unit), reading && chart.series.length === 1 && chart.series[0].mode !== "points" && valueSpan(chart.series[0], 0), headerNote && React.createElement("span", { style: { fontSize: 10.5, color: T.textMuted, flex: "1 1 auto", minWidth: 0, overflow: "hidden", whiteSpace: "nowrap", textOverflow: "ellipsis" } }, headerNote), chart.series.length > 1 && !gridLegend && React.createElement("span", { style: { marginLeft: "auto", display: "flex", gap: reading ? 12 : 10, ...reading ? { flexWrap: "wrap", rowGap: 2 } : null } }, chart.series.map((s, i) => React.createElement("span", { key: s.name, style: { display: "inline-flex", alignItems: "center", gap: 4 } }, swatch(s), React.createElement("span", { style: { fontSize: 10.5, color: T.textSub } }, s.label ?? s.name), reading && s.mode !== "points" && valueSpan(s, i))))), gridLegend && React.createElement("div", { style: { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))", columnGap: 18, rowGap: 1, margin: "2px 0 4px", flex: "0 0 auto" } }, chart.series.map((s, i) => React.createElement("span", { key: s.name, style: { display: "flex", alignItems: "center", gap: 5, minWidth: 0 } }, swatch(s), React.createElement("span", { style: { fontSize: 10.5, color: T.textSub, flex: "1 1 auto", minWidth: 0, overflow: "hidden", whiteSpace: "nowrap", textOverflow: "ellipsis" } }, s.label ?? s.name), s.mode !== "points" && valueSpan(s, i)))), React.createElement(
+    return React.createElement("div", { style: { display: "flex", flexDirection: "column", flex: 1, minHeight: 0 } }, React.createElement("div", { style: { display: "flex", alignItems: "baseline", gap: 8, marginBottom: 2, flex: "0 0 auto", ...reading || chart.equalAspect ? { flexWrap: "wrap", rowGap: 2 } : null } }, React.createElement("span", { style: { fontSize: 12, fontWeight: 700, color: T.text, whiteSpace: chart.equalAspect ? "nowrap" : void 0 } }, chart.label ?? chart.title), React.createElement("span", { style: { fontSize: 10.5, color: T.textMuted } }, chart.unit), reading && chart.series.length === 1 && chart.series[0].mode !== "points" && valueSpan(chart.series[0], 0), headerNote && React.createElement("span", { style: { fontSize: 10.5, color: T.textMuted, flex: "1 1 auto", minWidth: 0, overflow: "hidden", whiteSpace: "nowrap", textOverflow: "ellipsis" } }, headerNote), chart.series.length > 1 && !gridLegend && React.createElement("span", { style: { marginLeft: "auto", display: "flex", gap: reading ? 12 : 10, ...reading ? { flexWrap: "wrap", rowGap: 2 } : null } }, chart.series.map((s, i) => React.createElement("span", { key: s.name, style: { display: "inline-flex", alignItems: "center", gap: 4 } }, swatch(s), React.createElement("span", { style: { fontSize: 10.5, color: T.textSub } }, s.label ?? s.name), reading && s.mode !== "points" && valueSpan(s, i))))), gridLegend && React.createElement("div", { style: { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))", columnGap: 18, rowGap: 1, margin: "2px 0 4px", flex: "0 0 auto" } }, chart.series.map((s, i) => React.createElement("span", { key: s.name, style: { display: "flex", alignItems: "center", gap: 5, minWidth: 0 } }, swatch(s), React.createElement("span", { style: { fontSize: 10.5, color: T.textSub, flex: "1 1 auto", minWidth: 0, overflow: "hidden", whiteSpace: "nowrap", textOverflow: "ellipsis" } }, s.label ?? s.name), s.mode !== "points" && valueSpan(s, i)))), React.createElement(
       "svg",
       {
         ref: svgRef,
@@ -12633,7 +12788,7 @@
         onPointerMove: onMove,
         onPointerLeave: () => setHoverIdx(null),
         onClick: onPick ? (e) => {
-          const i = indexAt(e);
+          const i = pointAt(e);
           if (i != null) onPick(i);
         } : void 0
       },
@@ -12682,7 +12837,7 @@
         svgRich(xLabel)
       ),
       !logY && lo < 0 && hi > 0 && React.createElement("line", { x1: ml, y1: SY(0), x2: W - mr, y2: SY(0), stroke: T.chartAxis, strokeWidth: "1", opacity: "0.5" }),
-      chart.xRange && x0 < 0 && x1 > 0 && React.createElement("line", { x1: SX(0), y1: mt, x2: SX(0), y2: mt + ih, stroke: T.chartAxis, strokeWidth: "1", opacity: "0.5" }),
+      (chart.xRange || chart.equalAspect) && x0 < 0 && x1 > 0 && React.createElement("line", { x1: SX(0), y1: mt, x2: SX(0), y2: mt + ih, stroke: T.chartAxis, strokeWidth: "1", opacity: "0.5" }),
       markerX != null && markerX >= Math.min(x0, x1) && markerX <= Math.max(x0, x1) && React.createElement("line", { x1: SX(markerX), y1: mt, x2: SX(markerX), y2: mt + ih, stroke: T.accent, strokeWidth: "1.5", strokeDasharray: "4 3", opacity: "0.85" }),
       asymptotes && asymptotes.filter((v) => v >= Math.min(x0, x1) && v <= Math.max(x0, x1)).map((v, i) => React.createElement("line", { key: i, x1: SX(v), y1: mt, x2: SX(v), y2: mt + ih, stroke: T.red, strokeWidth: "1.3", strokeDasharray: "2 3", opacity: "0.75" })),
       events && events.filter((ev) => ev.x >= Math.min(x0, x1) && ev.x <= Math.max(x0, x1)).map((ev, i) => React.createElement("g", { key: `ev${i}` }, React.createElement("line", { x1: SX(ev.x), y1: mt, x2: SX(ev.x), y2: mt + ih, stroke: T.chartAxis, strokeWidth: "1", opacity: "0.6" }), ev.label && React.createElement("text", { x: SX(ev.x) + 3, y: mt + 9, fontSize: "9", fill: T.chartAxis, fontFamily: "ui-monospace,monospace,sans-serif" }, ev.label))),
@@ -12691,8 +12846,8 @@
         const y = m.top ? SY(clipHi) : SY(clipLo), dir = m.top ? -1 : 1;
         return React.createElement("path", { key: `${p.name}clip${i}`, d: `M${m.x - 4},${y} L${m.x + 4},${y} L${m.x},${y + dir * 6}Z`, fill: p.color });
       })),
-      points.map((p) => React.createElement("g", { key: p.name }, p.pts.map(([px, py], i) => React.createElement("circle", { key: i, cx: px, cy: py, r: "2", fill: p.color, opacity: "0.85" })))),
-      hoverIdx != null && xs[hoverIdx] != null && React.createElement("g", null, React.createElement("line", { x1: SX(xs[hoverIdx]), y1: mt, x2: SX(xs[hoverIdx]), y2: mt + ih, stroke: T.chartAxis, strokeWidth: "1" }), chart.series.filter((s) => s.mode !== "points").map((s) => {
+      points.map((p) => React.createElement("g", { key: p.name }, p.pts.map(([px, py], i) => React.createElement("circle", { key: i, cx: px, cy: py, r: p.r || 2, fill: p.color, opacity: "0.85" })))),
+      hoverIdx != null && xs[hoverIdx] != null && React.createElement("g", null, !chart.equalAspect && React.createElement("line", { x1: SX(xs[hoverIdx]), y1: mt, x2: SX(xs[hoverIdx]), y2: mt + ih, stroke: T.chartAxis, strokeWidth: "1" }), chart.series.filter((s) => s.mode !== "points").map((s) => {
         const v = s.values[hoverIdx];
         if (v == null || Number.isNaN(v) || !clip && !isFinite(v)) return null;
         const t = clip ? Math.min(Math.max(ty(v), clipLo), clipHi) : ty(v);
@@ -12778,10 +12933,14 @@
     const k = first == null ? 0 : Math.ceil((first - 180) / 360);
     return k ? out.map((v) => Number.isFinite(v) ? v - 360 * k : v) : out;
   };
-  var PlotPanel = ({ plotData, joints, links, jointNames, linkNumbers, plotTarget, setPlotTarget, onClose, onExportCsv, driverKind, driveValue, inputHome = 0, rate1, rate2, scaleFactor, dynamicsEligible, plotXAxis, setPlotXAxis, balanceResult, balanceTradeoff = false, style, onPickPose, run = false, simTime = 0, switches = null, preparing = false, preparationProgress = 0, preparationPaused = false, preparationError = null, onResumePreparation, vibrationPlots = false, program = false, clockT = 0, stopT = null }) => {
+  var PlotPanel = ({ plotData, joints, links, jointNames, linkNumbers, plotTarget, setPlotTarget, onClose, onExportCsv, driverKind, driveValue, inputHome = 0, rate1, rate2, scaleFactor, dynamicsEligible, plotXAxis, setPlotXAxis, balanceResult, balanceTradeoff = false, style, onPickPose, run = false, simTime = 0, switches = null, preparing = false, preparationProgress = 0, preparationPaused = false, preparationError = null, onResumePreparation, vibrationPlots = false, vibrationMapPlots = false, preparingLabel = null, program = false, clockT = 0, stopT = null }) => {
     const T = useTheme(), S = makeStyles(T);
     const [hoverIdx, setHoverIdx] = useState(null);
+    const [locusHover, setLocusHover] = useState(null);
     const timeAxisAvailable = !run && !program && !(rate1 === 0 && rate2 === 0);
+    const cycleTarget = plotTarget?.kind === "balance" || plotTarget?.kind === "vib" && plotTarget?.id === "map";
+    const timeRun = run && !cycleTarget;
+    const pickPose = run && cycleTarget ? null : onPickPose;
     const useTime = plotXAxis === "time" && timeAxisAvailable;
     const xName = plotData?.xName ?? (program ? "t" : isRotationDrive(driverKind) ? "\u03B8\u2082" : "s\u2082");
     const xUnit = plotData?.xUnit ?? (program ? "s" : isRotationDrive(driverKind) ? "\xB0" : "u");
@@ -12805,7 +12964,7 @@
     }, [useTime, plotData, rate1, rate2, driverKind, scaleFactor, inputHome]);
     const turn = (x) => (x % 360 + 360) % 360;
     const inputMap = useMemo(() => {
-      if (useTime || run || program || !plotData?.xs?.length || xName !== "\u03B8\u2082") return null;
+      if (useTime || timeRun || program || !plotData?.xs?.length || xName !== "\u03B8\u2082") return null;
       const xs = plotData.xs;
       const lo = Math.min(...xs), hi = Math.max(...xs);
       if (hi - lo < 359.5) {
@@ -12825,7 +12984,7 @@
       points.sort((p, q) => p.x - q.x);
       const rawOf2 = (p) => p.i != null ? xs[p.i] : xs[p.k] + p.t * (xs[p.k + 1] - xs[p.k]);
       return { xs: points.map((p) => p.x), points, raw: points.map(rawOf2), at: turn };
-    }, [useTime, run, program, plotData, xName]);
+    }, [useTime, timeRun, program, plotData, xName]);
     const rawOf = (i) => useTime && timeMap ? plotData.xs[timeMap.order[i]] : inputMap ? inputMap.raw[i] : plotData.xs[i];
     const displayXs = useTime && timeMap ? timeMap.xs : inputMap ? inputMap.xs : plotData?.xs;
     const displayCharts = useMemo(() => {
@@ -12844,7 +13003,9 @@
       }) });
     }, [plotData, useTime, timeMap, inputMap]);
     let markerX;
-    if (run) {
+    if (run && cycleTarget) {
+      markerX = null;
+    } else if (run) {
       markerX = simTime;
     } else if (program) {
       markerX = clockT;
@@ -12870,9 +13031,9 @@
     } else {
       markerX = inputMap ? inputMap.at(driveValue * (scaleFactor || 1)) : driveValue * (scaleFactor || 1);
     }
-    const xTickFormat = useTime || run || program ? fmtTick : xName === "\u03B8\u2082" ? (x) => Math.round(turn(x)) % 360 : void 0;
+    const xTickFormat = useTime || timeRun || program ? fmtTick : xName === "\u03B8\u2082" ? (x) => Math.round(turn(x)) % 360 : void 0;
     const currentIdx = useMemo(() => {
-      if (!displayXs?.length) return null;
+      if (!displayXs?.length || markerX == null) return null;
       let best = 0, bestD = Infinity;
       for (let i = 0; i < displayXs.length; i++) {
         const d = Math.abs(displayXs[i] - markerX);
@@ -12884,6 +13045,24 @@
       return best;
     }, [displayXs, markerX]);
     const readoutIdx = hoverIdx ?? currentIdx;
+    const nowOn = (xs) => {
+      if (!isRotationDrive(driverKind)) return driveValue * (scaleFactor || 1);
+      const lo = Math.min(...xs);
+      return lo + ((driveValue * 180 / Math.PI - lo) % 360 + 360) % 360;
+    };
+    const locusIdx = useMemo(() => {
+      if (run || program || !isRotationDrive(driverKind) || !plotData?.charts?.some((c) => c.locus)) return null;
+      const here = driveValue * 180 / Math.PI;
+      let best = null, bd = Infinity;
+      plotData.xs.forEach((x, i) => {
+        const d = Math.abs(((x - here) % 360 + 540) % 360 - 180);
+        if (d < bd) {
+          bd = d;
+          best = i;
+        }
+      });
+      return best;
+    }, [plotData, driveValue, driverKind, run, program]);
     const [gridW, setGridW] = useState(0);
     const gridRO = useRef(null);
     const gridRef = useCallback((el) => {
@@ -12903,7 +13082,7 @@
       "Each chart has its own vertical scale, so they are not comparable by height.",
       stopT != null ? `The programs stop being reachable at t = ${fmt2(stopT, 4)} s, so the samples end there.` : "",
       !dynamicsEligible ? "Set a mass on every moving link (Elements step) to also chart reactions and input efforts here." : ""
-    ] : run ? [
+    ] : timeRun ? [
 
       `${plotData.targetLabel === "Simulated run" ? "The simulated run" : `${plotData.targetLabel} over the simulated run`} (${displayXs.length} displayed samples; thinning preserves extrema and load events).`,
       onPickPose ? "Click a chart to move the time slider there, or a joint or link to plot it." : "",
@@ -12912,14 +13091,14 @@
       switches?.length ? `The run switched coordinates at t = ${switches.map((e) => fmt2(e.t, 3)).join(", ")} s to carry on through an input limit.` : ""
     ] : [
       `${plotData.targetLabel} over the ${isRotationDrive(driverKind) ? "crank's reachable range" : "slider's reachable stroke"} (${plotData.xs.length} samples).`,
-      onPickPose ? "Click a chart to set the cycle pose, or click a mechanism joint or link to plot it." : "",
+      pickPose ? "Click a chart to set the cycle pose, or click a mechanism joint or link to plot it." : "",
       useTime ? "x-axis: t (s)." : xName === "\u03B8\u2082" ? "x-axis: \u03B8\u2082 (\xB0), the crank's angle from the +x axis." : xName === "s\u2082" ? `x-axis: s\u2082 (${xUnit}), the slider's position along its rail.` : `x-axis: ${xName} (${xUnit}).`,
-      useTime ? "Dashed green line: the current pose. Only the forward-in-time branch reached from the build pose (t \u2265 0) is plotted." : `Dashed green line: the current ${xName}.`,
+      markerX == null ? "" : useTime ? "Dashed green line: the current pose. Only the forward-in-time branch reached from the build pose (t \u2265 0) is plotted." : `Dashed green line: the current ${xName}.`,
       "Each chart has its own vertical scale, so they are not comparable by height.",
       !dynamicsEligible ? `Set a mass on every moving link (Elements step) to also chart reaction force and input ${isRotationDrive(driverKind) ? "torque" : "force"} here.` : "",
       useTime && timeMap?.reverseT != null ? `The ${isRotationDrive(driverKind) ? "crank" : "input"} reverses at t = ${fmt2(timeMap.reverseT, 3)}s; samples beyond that are not reached and are omitted.` : ""
     ]).filter(Boolean).join(" ") : "";
-    return React.createElement("div", { role: "region", "aria-label": "Full-cycle plots", style: { position: "relative", minHeight: 0, minWidth: 0, overflow: "hidden", background: T.bg, display: "flex", flexDirection: "column", ...style } }, React.createElement("div", { style: { borderBottom: `1px solid ${T.border}`, background: T.panel } }, React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", flexWrap: "wrap" } }, React.createElement("span", { style: { fontSize: 12, fontWeight: 700, letterSpacing: 1, color: T.accent } }, run || program ? "PLOTS AGAINST TIME" : "FULL-CYCLE PLOTS"), React.createElement(
+    return React.createElement("div", { role: "region", "aria-label": "Full-cycle plots", style: { position: "relative", minHeight: 0, minWidth: 0, overflow: "hidden", background: T.bg, display: "flex", flexDirection: "column", ...style } }, React.createElement("div", { style: { borderBottom: `1px solid ${T.border}`, background: T.panel } }, React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", flexWrap: "wrap" } }, React.createElement("span", { style: { fontSize: 12, fontWeight: 700, letterSpacing: 1, color: T.accent } }, timeRun || program ? "PLOTS AGAINST TIME" : "FULL-CYCLE PLOTS"), React.createElement(
       "select",
       {
         value: plotTarget ? `${plotTarget.kind}:${plotTarget.id}` : "",
@@ -12933,8 +13112,8 @@
       run && React.createElement("optgroup", { label: "Simulation" }, React.createElement("option", { value: "run:run" }, "Simulated run"), vibrationPlots && React.createElement("option", { value: "vib:run" }, "Vibration about equilibrium")),
       React.createElement("optgroup", { label: "Joint" }, joints.map((j) => React.createElement("option", { key: j.id, value: `joint:${j.id}` }, jointNames[j.id] || j.id))),
       React.createElement("optgroup", { label: "Link" }, links.map((l) => React.createElement("option", { key: l.id, value: `link:${l.id}` }, "Link ", linkNumbers[l.id] ?? "?"))),
-      !run && React.createElement("optgroup", { label: "Mechanism" }, !program && React.createElement("option", { value: "ratio:ratio" }, "Velocity ratio and mechanical advantage"), dynamicsEligible && React.createElement("option", { value: "mech:shaking" }, "Shaking force"), dynamicsEligible && balanceResult?.ok && React.createElement("option", { value: "balance:result" }, "Balancing: before/after"), dynamicsEligible && balanceTradeoff && React.createElement("option", { value: "balance:tradeoff" }, "Balancing: force against moment")),
-      run && dynamicsEligible && React.createElement("optgroup", { label: "Mechanism" }, React.createElement("option", { value: "mech:shaking" }, "Shaking force"), balanceResult?.ok && React.createElement("option", { value: "balance:result" }, "Balancing: before/after"), balanceTradeoff && React.createElement("option", { value: "balance:tradeoff" }, "Balancing: force against moment"))
+      !run && React.createElement("optgroup", { label: "Mechanism" }, !program && React.createElement("option", { value: "ratio:ratio" }, "Velocity ratio and mechanical advantage"), dynamicsEligible && React.createElement("option", { value: "mech:shaking" }, "Shaking force"), dynamicsEligible && balanceResult?.ok && React.createElement("option", { value: "balance:result" }, "Balancing: before/after"), dynamicsEligible && balanceResult?.ok && React.createElement("option", { value: "balance:locus" }, "Balancing: force locus"), dynamicsEligible && balanceTradeoff && React.createElement("option", { value: "balance:tradeoff" }, "Balancing: force against moment"), vibrationMapPlots && React.createElement("option", { value: "vib:map" }, "Rest positions")),
+      run && dynamicsEligible && React.createElement("optgroup", { label: "Mechanism" }, React.createElement("option", { value: "mech:shaking" }, "Shaking force"), balanceResult?.ok && React.createElement("option", { value: "balance:result" }, "Balancing: before/after"), balanceResult?.ok && React.createElement("option", { value: "balance:locus" }, "Balancing: force locus"), balanceTradeoff && React.createElement("option", { value: "balance:tradeoff" }, "Balancing: force against moment"), vibrationMapPlots && React.createElement("option", { value: "vib:map" }, "Rest positions"))
     ), !run && !program && !plotData?.noReadout && React.createElement(
       "div",
       {
@@ -12969,18 +13148,20 @@
         title: run && plotTarget?.kind === "run" ? "Export every retained sample, including both sides of load jumps" : "Export the displayed curves"
       },
       run && plotTarget?.kind === "run" ? "Export full CSV" : "Export CSV"
-    ), React.createElement("button", { className: "btn", style: { padding: "5px 10px", fontSize: 11 }, onClick: onClose }, "Close"))), plotData && !plotData.noReadout && displayXs && readoutIdx != null && React.createElement("div", { style: { padding: "0 14px 10px", fontSize: 11, color: T.textSub, fontVariantNumeric: "tabular-nums" } }, React.createElement("span", { style: { color: T.text, fontWeight: 700 } }, useTime || run || program ? `t = ${fmt2(displayXs[readoutIdx], 3)} s` : `${xName} = ${fmt2(xName === "\u03B8\u2082" ? turn(displayXs[readoutIdx]) : displayXs[readoutIdx], 1)}${xUnit === "\xB0" ? "\xB0" : ` ${xUnit}`}`), React.createElement("span", { style: { color: T.textMuted } }, hoverIdx == null ? "  (current)" : "  (pointer)"))), React.createElement("div", { style: { flex: 1, minHeight: 0, display: "flex", flexDirection: "column", padding: "10px 0 0 14px", overflow: "hidden" } }, !plotData ? React.createElement("div", { style: { ...S.hint, color: T.textSub, marginRight: 14 } }, React.createElement("span", { role: "status" }, preparing ? program ? "Checking programmed motion\u2026" : `Preparing run results\u2026 ${Math.round(preparationProgress * 100)}%` : preparationError || (preparationPaused ? "Run results preparation paused." : "No cycle data yet. The mechanism must solve first. The Solve step shows what is missing.")), (preparationPaused || preparationError) && React.createElement("button", { className: "btn", style: { display: "block", marginTop: 8 }, onClick: onResumePreparation }, "Resume preparation")) : !displayXs?.length ? React.createElement("div", { style: { ...S.hint, color: T.textSub, marginRight: 14 } }, program ? "The programs leave the reachable range at t = 0, so there is nothing to plot." : React.createElement(React.Fragment, null, "The ", isRotationDrive(driverKind) ? "crank" : "input", " reverses before reaching any sampled ", xName, " from t = 0, so there is nothing forward in time to plot. Use the ", xName, " axis or reduce |", isRotationDrive(driverKind) ? "\u03B1\u2082" : "a\u2082", "|.")) : React.createElement(React.Fragment, null, React.createElement("div", { title: noteText, style: { fontSize: 11, color: T.textMuted, marginBottom: 8, marginRight: 14, flex: "0 0 auto", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, noteText), React.createElement("div", { ref: gridRef, style: { flex: 1, minHeight: 0, overflowY: "auto", display: "grid", gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gridAutoRows: plotData.rowHeight ? "auto" : "minmax(130px, 1fr)", gap: "10px 20px", padding: "0 14px 12px 0" } }, React.createElement(ChartGroup, null, displayCharts.map((c) => c.xs ? React.createElement("div", { key: c.title, style: { display: "flex", flexDirection: "column", minHeight: 0, minWidth: 0, height: plotData.rowHeight ? c.height ?? plotData.rowHeight : void 0 } }, React.createElement(
+    ), React.createElement("button", { className: "btn", style: { padding: "5px 10px", fontSize: 11 }, onClick: onClose }, "Close"))), plotData && !plotData.noReadout && displayXs && readoutIdx != null && React.createElement("div", { style: { padding: "0 14px 10px", fontSize: 11, color: T.textSub, fontVariantNumeric: "tabular-nums" } }, React.createElement("span", { style: { color: T.text, fontWeight: 700 } }, useTime || timeRun || program ? `t = ${fmt2(displayXs[readoutIdx], 3)} s` : `${xName} = ${fmt2(xName === "\u03B8\u2082" ? turn(displayXs[readoutIdx]) : displayXs[readoutIdx], 1)}${xUnit === "\xB0" ? "\xB0" : ` ${xUnit}`}`), React.createElement("span", { style: { color: T.textMuted } }, hoverIdx == null ? "  (current)" : "  (pointer)"))), React.createElement("div", { style: { flex: 1, minHeight: 0, display: "flex", flexDirection: "column", padding: "10px 0 0 14px", overflow: "hidden" } }, !plotData ? React.createElement("div", { style: { ...S.hint, color: T.textSub, marginRight: 14 } }, React.createElement("span", { role: "status" }, preparing ? preparingLabel ? `${preparingLabel} ${Math.round(preparationProgress * 100)}%` : program ? "Checking programmed motion\u2026" : `Preparing run results\u2026 ${Math.round(preparationProgress * 100)}%` : preparationError || (preparationPaused ? "Run results preparation paused." : "No cycle data yet. The mechanism must solve first. The Solve step shows what is missing.")), (preparationPaused || preparationError) && React.createElement("button", { className: "btn", style: { display: "block", marginTop: 8 }, onClick: onResumePreparation }, "Resume preparation")) : !displayXs?.length ? React.createElement("div", { style: { ...S.hint, color: T.textSub, marginRight: 14 } }, program ? "The programs leave the reachable range at t = 0, so there is nothing to plot." : React.createElement(React.Fragment, null, "The ", isRotationDrive(driverKind) ? "crank" : "input", " reverses before reaching any sampled ", xName, " from t = 0, so there is nothing forward in time to plot. Use the ", xName, " axis or reduce |", isRotationDrive(driverKind) ? "\u03B1\u2082" : "a\u2082", "|.")) : React.createElement(React.Fragment, null, React.createElement("div", { title: noteText, style: { fontSize: 11, color: T.textMuted, marginBottom: 8, marginRight: 14, flex: "0 0 auto", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, noteText), React.createElement("div", { ref: gridRef, style: { flex: 1, minHeight: 0, overflowY: "auto", display: "grid", gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gridAutoRows: plotData.rowHeight ? "auto" : "minmax(130px, 1fr)", gap: "10px 20px", padding: "0 14px 12px 0" } }, React.createElement(ChartGroup, null, displayCharts.map((c) => c.xs ? React.createElement("div", { key: c.title, style: { display: "flex", flexDirection: "column", minHeight: 0, minWidth: 0, height: plotData.rowHeight ? c.height ?? plotData.rowHeight : void 0 } }, React.createElement(
       MiniChart,
       {
         xs: c.xs,
         chart: c,
-        hoverIdx: c.aligned ? hoverIdx ?? currentIdx : null,
-        setHoverIdx: () => {
+        hoverIdx: c.locus ? locusHover ?? locusIdx : c.aligned ? hoverIdx ?? currentIdx : null,
+        setHoverIdx: c.locus ? setLocusHover : () => {
         },
-        markerX: c.markerX ?? null,
+        markerX: c.markNow ? run ? null : nowOn(c.xs) : c.markerX ?? null,
         xTickFormat: fmtTick,
         xLabel: c.xLabel ?? null,
-        readoutIdx: c.aligned ? readoutIdx : null
+        readoutIdx: c.aligned ? readoutIdx : null,
+        headerNote: c.locus && (locusHover ?? locusIdx) != null ? `${plotData.xName} = ${fmt2(turn(plotData.xs[locusHover ?? locusIdx]), 1)}\xB0${locusHover != null ? "" : " (current)"}` : void 0,
+        onPick: c.locus && pickPose ? (i) => pickPose(toRaw(plotData.xs[i]), c.tab) : void 0
       }
     )) : React.createElement("div", { key: c.title, style: { display: "flex", flexDirection: "column", minHeight: 0, minWidth: 0, height: plotData.rowHeight ? c.height ?? plotData.rowHeight : void 0 } }, React.createElement(
       MiniChart,
@@ -12994,9 +13175,9 @@
         xLabel: null,
         readoutIdx,
         asymptotes: useTime ? void 0 : c.asymptotes,
-        events: run && switches?.length ? switches.map((e) => ({ x: e.t, label: "switch" })) : void 0,
-        onPick: onPickPose ? (i) => {
-          onPickPose(toRaw(rawOf(i)), c.tab);
+        events: timeRun && switches?.length ? switches.map((e) => ({ x: e.t, label: "switch" })) : void 0,
+        onPick: pickPose ? (i) => {
+          pickPose(toRaw(rawOf(i)), c.tab);
         } : void 0
       }
     ))))))));
@@ -19299,6 +19480,7 @@ ${+period.toPrecision(4)}, 0`,
     const kind = c.rotation ? "rotation" : "translation";
     const d0 = solveDynamics(joints, effLinks, s0, kind, c.target, model.gravityOn, model.gravityMag, elements, mu);
     if (!d0.ok) return { ok: false, reason: d0.reason, dyn: d0, y };
+    if (opts?.restOnly) return { ok: true, t, c, y, yd, e0: c.rotation ? d0.torque : d0.force, u, s0, d0, torsion, loadScale, xAct, xdAct };
     const s1 = solveDriverStep(joints, links, c.ref, y, yd, 1, s0.pos, anchor.pos);
     if (!s1.ok) return { ok: false, reason: s1.reason, y };
     decorate(s1);
@@ -20069,6 +20251,38 @@ ${+period.toPrecision(4)}, 0`,
     if (law?.kind === "table") return law.over === "time" ? null : { ...law, points: sortedPoints(law.points) };
     return law;
   }
+  var BALANCED = 1e-9;
+  function forcesAtWork(model, e) {
+    const lever = model.actuator.rotation ? model.span * model.mu : 1;
+    let s = Math.abs(e.u) + Math.abs(e.e0);
+    for (const r of e.d0?.reactions || []) s += Math.hypot(r.Fx || 0, r.Fy || 0) * lever + Math.abs(r.M || 0);
+    return s;
+  }
+  function loadWork(model, a, b) {
+    const { mu } = model;
+    const f = (key) => 0.5 * ((a.loadScale?.[key] ?? 1) + (b.loadScale?.[key] ?? 1));
+    const turn = (lk) => {
+      const [p, q] = lk.joints, a0 = a.pos[p], a1 = a.pos[q], b0 = b.pos[p], b1 = b.pos[q];
+      return wrapPi2(Math.atan2(b1.y - b0.y, b1.x - b0.x) - Math.atan2(a1.y - a0.y, a1.x - a0.x));
+    };
+    const along = (ld, pa, pb) => (ld.Fx * (pb.x - pa.x) + ld.Fy * (pb.y - pa.y)) * mu;
+    let W = 0;
+    for (const lk of model.effLinks) {
+      if (!model.movingIds.has(lk.id)) continue;
+      const [j1, j2] = lk.joints;
+      for (const ld of lk.loads || []) {
+        const u = ld.u ?? 0, v = ld.v ?? 0;
+        W += f(ld.id) * along(ld, bodyComb(u, v, a.pos[j1], a.pos[j2]), bodyComb(u, v, b.pos[j1], b.pos[j2]));
+      }
+      if (lk.appliedT) W += f(`T:${lk.id}`) * lk.appliedT * turn(lk);
+    }
+    for (const { sj, linkId } of model.foldedSliders) {
+      for (const ld of sj.loads || []) W += f(ld.id) * along(ld, a.pos[sj.id], b.pos[sj.id]);
+      if (sj.appliedT) W += f(`T:${sj.id}`) * sj.appliedT * turn(model.effLinks.find((l) => l.id === linkId));
+    }
+    for (const j of model.groundSliders) for (const ld of j.loads || []) W += f(ld.id) * along(ld, a.pos[j.id], b.pos[j.id]);
+    return W;
+  }
   function vibrationAbout(model, law, x0, warm, nudged = false) {
     const act = model.actuator, rot2 = act.rotation;
     const rl = restLaw(law, model);
@@ -20152,6 +20366,11 @@ ${+period.toPrecision(4)}, 0`,
     for (const e of [p, m, vp, vm]) if (!e.ok) return unsolved(e);
     const J = base2.J, k = (g(p) - g(m)) / (2 * dx), c = (g(vp) - g(vm)) / (2 * dv);
     const kLaw = -(p.u - m.u) / (2 * dx), cLaw = -(vp.u - vm.u) / (2 * dv);
+    const work = forcesAtWork(model, base2);
+    if (Math.abs(k) * (rot2 ? TAU2 : model.span) <= BALANCED * work) {
+      const message = gSeen <= BALANCED * work ? `Balanced: the net ${rot2 ? "torque" : "force"} at rest is zero in every position, so the mechanism stays wherever it is put.` : "Zero stiffness at the equilibrium: no natural frequency.";
+      return { ok: false, reason: "neutral", message, x: xs, J, k, c };
+    }
     if (k < 0 && !nudged) {
       const step3 = rot2 ? Math.PI / 90 : model.span / 90;
       for (const side of [1, -1]) {
@@ -20196,6 +20415,204 @@ ${+period.toPrecision(4)}, 0`,
       PE,
 
       energy: { J: J * physRate(model, act), slope: (PEp - PEm) / (2 * dx), k: (PEp - 2 * PE + PEm) / (dx * dx) }
+    };
+  }
+  var REST_ONLY = { restOnly: true };
+  function* restMapSteps(model, law, steps, box) {
+    const act = model.actuator, rot2 = act.rotation;
+    const rl = restLaw(law, model);
+    if (!rl || [...model.loadLaws.values()].some((l) => l.over === "time")) {
+      box.out = { ok: false, reason: "time-law", message: "No static equilibrium: an effort or a load varies with time." };
+      return;
+    }
+    const lim = model.limits, home = model.x0, periodic = rot2 && !lim;
+    const lo = lim ? lim.min : rot2 ? Math.floor(home / TAU2) * TAU2 : home - model.span;
+    const hi = lim ? lim.max : rot2 ? lo + TAU2 : home + model.span;
+    const span = rot2 ? TAU2 : model.span;
+    const knots = inputKnots(rl, model);
+    const n2 = Math.max(8, steps | 0), grid = Array.from({ length: n2 + 1 }, (_, i) => lo + (hi - lo) * i / n2);
+    for (const kn of knots) {
+      if (rot2) for (let x = kn.x + Math.ceil((lo - kn.x) / TAU2) * TAU2; x < hi; x += TAU2) grid.push(x);
+      else if (kn.x > lo && kn.x < hi) grid.push(kn.x);
+    }
+    grid.sort((a, b) => a - b);
+    const xs = grid.filter((x, i) => i === 0 || x - grid[i - 1] > 1e-12 * span);
+    const N = xs.length - 1;
+    const at = (x, anchor, restOnly) => {
+      box.evaluations++;
+      return evaluate(model, act, 0, x, 0, anchor, rl, 1, restOnly ? REST_ONLY : void 0);
+    };
+    const gOf = (e) => e.e0 - e.u;
+    const anchorOf = (e, x) => ({ t: 0, pos: e.s0.pos, torsion: e.torsion, xAct: x });
+    const g = new Array(N + 1).fill(NaN), anchors = new Array(N + 1).fill(null);
+    const snaps = new Array(N + 1).fill(null);
+    let work = 0;
+    const keep = (i, e) => {
+      g[i] = gOf(e);
+      anchors[i] = anchorOf(e, xs[i]);
+      const { PEg, PEs } = mechanicalEnergy(model, e.s0, e.torsion);
+      snaps[i] = { pos: e.s0.pos, loadScale: e.loadScale, u: e.u, pe: PEg + PEs };
+      work = Math.max(work, forcesAtWork(model, e));
+    };
+    let k0 = 0;
+    for (let i = 1; i <= N; i++) if (Math.abs(xs[i] - home) < Math.abs(xs[k0] - home)) k0 = i;
+    const first = at(xs[k0], { t: 0, pos: model.startPose, torsion: model.startTorsion, xAct: xs[k0] }, true);
+    yield;
+    if (!first.ok) {
+      box.out = { ok: false, reason: first.reason, message: "The mechanism fails to assemble at the drawn pose." };
+      return;
+    }
+    keep(k0, first);
+    let swept = 1;
+    for (const dir of [1, -1]) {
+      let last2 = anchors[k0];
+      for (let i = k0 + dir; i >= 0 && i <= N; i += dir) {
+        const e = at(xs[i], last2, true);
+        box.progress = 0.85 * ++swept / (N + 1);
+        yield;
+        if (!e.ok) continue;
+        keep(i, e);
+        last2 = anchors[i];
+      }
+    }
+    const scale2 = g.reduce((m, v) => Number.isFinite(v) ? Math.max(m, Math.abs(v)) : m, Number.MIN_VALUE);
+    const balanced = scale2 <= BALANCED * work;
+    const brackets = [];
+    let prev = -1;
+    for (let i = 0; i <= N && !balanced; i++) {
+      if (!Number.isFinite(g[i])) continue;
+      if (g[i] === 0) brackets.push({ i, exact: true });
+      else if (prev >= 0 && g[prev] !== 0 && Math.sign(g[prev]) !== Math.sign(g[i])) brackets.push({ i, prev });
+      prev = i;
+    }
+    const tol = (a, b) => Math.max(1e-12 * span, 8 * Number.EPSILON * Math.max(Math.abs(a), Math.abs(b)));
+    function* closeIn(a, b, ga, gb, anchor) {
+      let A = anchor, side = 0, check = Math.abs(b - a), bisectNext = false;
+      for (let step3 = 1; step3 <= 100 && Math.abs(b - a) > tol(a, b); step3++) {
+        let x = bisectNext ? 0.5 * (a + b) : (a * gb - b * ga) / (gb - ga);
+        bisectNext = false;
+        if (!(x > Math.min(a, b) && x < Math.max(a, b))) x = 0.5 * (a + b);
+        const e = at(x, A, true);
+        yield;
+        if (!e.ok) return null;
+        const gx = gOf(e);
+        A = anchorOf(e, x);
+        if (gx === 0) return { x, anchor: A };
+        if (Math.sign(gx) === Math.sign(gb)) {
+          b = x;
+          gb = gx;
+          if (side < 0) ga /= 2;
+          side = -1;
+        } else {
+          a = x;
+          ga = gx;
+          if (side > 0) gb /= 2;
+          side = 1;
+        }
+        if (step3 % 3 === 0) {
+          if (Math.abs(b - a) > check / 2) bisectNext = true;
+          check = Math.abs(b - a);
+        }
+      }
+      return { x: 0.5 * (a + b), anchor: A };
+    }
+    function* classify(x, anchor) {
+      const base2 = at(x, anchor, false);
+      yield;
+      if (!base2.ok || Math.abs(gOf(base2)) > 1e-8 * scale2) return null;
+      let jump = Infinity, segment = Infinity;
+      for (const kn of knots) {
+        const d = Math.abs(rot2 ? wrapPi2(x - kn.x) : x - kn.x);
+        if (kn.jump) jump = Math.min(jump, d);
+        if (d > 32 * Number.EPSILON * Math.max(span, Math.abs(x))) segment = Math.min(segment, d);
+      }
+      if (jump <= 128 * Number.EPSILON * Math.max(span, Math.abs(x))) return null;
+      const A = anchorOf(base2, x), dx = Math.min(rot2 ? 1e-4 : 1e-4 * model.span, jump / 4, segment / 4);
+      const p = at(x + dx, A, true);
+      yield;
+      const m = at(x - dx, A, true);
+      yield;
+      if (!p.ok || !m.ok) return null;
+      const k = (gOf(p) - gOf(m)) / (2 * dx);
+      if (Math.abs(k) * span <= BALANCED * work) return null;
+      return { x, k, J: base2.J, stable: k > 0, pose: base2.s0.pos, torsion: base2.torsion };
+    }
+    const found = [];
+    for (let b = 0; b < brackets.length; b++) {
+      const br = brackets[b];
+      let root2;
+      if (br.exact) root2 = { x: xs[br.i], anchor: anchors[br.i] };
+      else root2 = yield* closeIn(xs[br.prev], xs[br.i], g[br.prev], g[br.i], anchors[br.prev]);
+      const eq = root2 ? yield* classify(root2.x, root2.anchor) : null;
+      if (eq && !(periodic && br.i === N && found.length && Math.abs(found[0].x - lo) < 1e-9 * span)) found.push(eq);
+      box.progress = 0.85 + 0.15 * (b + 1) / brackets.length;
+    }
+    const phys = rot2 ? 1 : model.mu;
+    const V = new Array(N + 1).fill(NaN);
+    let W = 0, last = -1;
+    for (let i = 0; i <= N; i++) {
+      if (!snaps[i]) continue;
+      if (last >= 0) W += loadWork(model, snaps[last], snaps[i]) + 0.5 * (snaps[last].u + snaps[i].u) * (xs[i] - xs[last]) * phys;
+      V[i] = snaps[i].pe - W;
+      last = i;
+    }
+    if (balanced) {
+      for (let i = 0; i <= N; i++) if (snaps[i]) {
+        g[i] = 0;
+        V[i] = 0;
+      }
+    }
+    const Vat = (x) => {
+      let l = 0, h = N;
+      while (h - l > 1) {
+        const mid = l + h >> 1;
+        if (xs[mid] <= x) l = mid;
+        else h = mid;
+      }
+      const f = (x - xs[l]) / (xs[h] - xs[l]);
+      return Number.isFinite(V[l]) && Number.isFinite(V[h]) ? V[l] + (V[h] - V[l]) * f : null;
+    };
+    const atRest2 = found.map((e) => Vat(e.x));
+    const known = atRest2.filter((v) => v != null);
+    const datum = known.length ? Math.min(...known) : Math.min(...V.filter(Number.isFinite));
+    for (let i = 0; i <= N; i++) V[i] -= datum;
+    box.out = {
+      ok: true,
+      rot: rot2,
+      lo,
+      hi,
+      periodic,
+      balanced,
+      xs,
+      Q: g.map((v) => v === 0 ? 0 : -v),
+      V,
+      equilibria: found.map((e, i) => ({ ...e, wn: e.stable ? Math.sqrt(e.k / e.J) : null, V: atRest2[i] == null ? null : atRest2[i] - datum }))
+    };
+  }
+  function createRestMap(model, law, steps = 180) {
+    const box = { out: null, progress: 0, evaluations: 0 };
+    const it = restMapSteps(model, law, steps, box);
+    let unitMs = 0;
+    return {
+      run(budgetMs = Infinity) {
+        const t0 = performance.now();
+        let ran = 0;
+        while (!box.out) {
+          const t = performance.now();
+          if (ran && t - t0 + unitMs > budgetMs) break;
+          it.next();
+          ran++;
+          unitMs = Math.max(performance.now() - t, unitMs * 0.9);
+        }
+        return !!box.out;
+      },
+      get progress() {
+        return box.out ? 1 : box.progress;
+      },
+      get evaluations() {
+        return box.evaluations;
+      },
+      result: () => box.out
     };
   }
   function linearVibrationEnergy(vib, q, qd) {
@@ -23690,6 +24107,8 @@ ${+period.toPrecision(4)}, 0`,
         aboutId: run.driverRef.pivot.id,
         w2: run.w2,
         xs,
+
+        orders: { before: loadOrders(r.before, Infinity), after: loadOrders(r.after, Infinity) },
         xUnit: isRotationDrive(driverKind2) ? "\xB0" : run.unitLabel,
         xName: isRotationDrive(driverKind2) ? "\u03B8\u2082" : "s\u2082",
         fingerprint: balanceFP(after, joints2)
@@ -23930,6 +24349,50 @@ ${+period.toPrecision(4)}, 0`,
       return vibrationAbout(prep.model, lawFromEffort(effort), x0, warm);
     }, [vibrationWanted, joints, links, elements, setupKind, crankLink, driverJoint, gravityOn, gravityMag, mu, scaleFactor, effort, theta2, s2, runShown, simRun, simStart, driveStartValue, crankScrubRange]);
     const vibrationRun = useMemo(() => runShown && vibration?.ok ? runAbout(simRun, vibration.x) : null, [runShown, simRun, vibration]);
+    const restMapWanted = vibrationEligible && step3 === "solve" && (resultsTab === "vibration" || showPlots && plotTarget?.kind === "vib" && plotTarget.id === "map");
+    const restMapInputs = useMemo(
+      () => [joints, links, elements, setupKind, crankLink, driverJoint, gravityOn, gravityMag, mu, scaleFactor, effort],
+      [joints, links, elements, setupKind, crankLink, driverJoint, gravityOn, gravityMag, mu, scaleFactor, effort]
+    );
+    const [restMapDone, setRestMapDone] = useState(null);
+    const [restMapProgress, setRestMapProgress] = useState(0);
+    const restMapJobRef = useRef(null);
+    const sameRestInputs = (a, b) => !!a && !!b && a.length === b.length && a.every((v, i) => v === b[i]);
+    const restMapNow = sameRestInputs(restMapDone?.inputs, restMapInputs) ? restMapDone.result : null;
+    const restMapBusy = restMapWanted && !restMapNow;
+    useEffect(() => {
+      if (!restMapBusy || !active) return;
+      let run = restMapJobRef.current;
+      if (!run || !sameRestInputs(run.inputs, restMapInputs)) run = restMapJobRef.current = { inputs: restMapInputs, job: null };
+      const finish = (result) => {
+        restMapJobRef.current = null;
+        setRestMapProgress(0);
+        setRestMapDone({ inputs: run.inputs, result });
+      };
+      let raf = requestAnimationFrame(function tick() {
+        raf = null;
+        try {
+          if (!run.job) {
+            const prep = prepareSimulation({ joints, links, elements, driverKind: setupKind, crankLink, driverJoint, gravityOn, gravityMag, mu, scaleFactor });
+            if (!prep.ok) {
+              finish({ ok: false, message: simRefusalMessage(prep, { joints }) });
+              return;
+            }
+            run.job = createRestMap(prep.model, lawFromEffort(effort));
+          } else if (run.job.run(12)) {
+            finish(run.job.result());
+            return;
+          } else setRestMapProgress(run.job.progress);
+        } catch (err) {
+          finish({ ok: false, message: "The rest positions could not be found for this mechanism." });
+          return;
+        }
+        raf = requestAnimationFrame(tick);
+      });
+      return () => {
+        if (raf) cancelAnimationFrame(raf);
+      };
+    }, [restMapBusy, active, restMapInputs]);
     const [vibOffset, setVibOffset] = useState(null);
     const [vibOverlay, setVibOverlay] = useState(true);
     const vibOffsetShown = vibOffset ?? (isRotationDrive(setupKind) ? 5 : +((sRange ? sRange.max - sRange.min : 1) * scaleFactor / 50).toPrecision(2));
@@ -23940,6 +24403,15 @@ ${+period.toPrecision(4)}, 0`,
       setVibStart({ x: vibration.x, inputs: simGeometryInputs, anchor: { pos: vibration.pose, torsion: vibration.torsion, xAct: vibration.x } });
       if (isRotationDrive(setupKind)) setTheta2(vibration.x);
       else setS2(vibration.x);
+    };
+    const goToEquilibrium = (i) => {
+      const e = restMapNow?.ok ? restMapNow.equilibria[i] : null;
+      if (!e) return;
+      setPlaying(false);
+      continuationRef.current = { joints, links, driverKind, crankLink, driverJoint, value: e.x, pos: e.pose, ok: true };
+      setVibStart({ x: e.x, inputs: simGeometryInputs, anchor: { pos: e.pose, torsion: e.torsion, xAct: e.x } });
+      if (isRotationDrive(setupKind)) setTheta2(e.x);
+      else setS2(e.x);
     };
     const [releaseAsk, setReleaseAsk] = useState(0);
     const releasedRef = useRef(false);
@@ -23973,8 +24445,9 @@ ${+period.toPrecision(4)}, 0`,
       offset: vibOffsetShown,
       duration: simSettings.duration,
       overlay: vibOverlay,
-      busy: simBusy
-    }), [vibrationEligible, effortMode, vibrationRestoring, vibration, vibrationRun, vibOffsetShown, simSettings.duration, vibOverlay, simBusy]);
+      busy: simBusy,
+      map: !vibrationEligible ? null : restMapNow ?? (restMapBusy ? { busy: true, progress: restMapProgress } : null)
+    }), [vibrationEligible, effortMode, vibrationRestoring, vibration, vibrationRun, vibOffsetShown, simSettings.duration, vibOverlay, simBusy, restMapNow, restMapBusy, restMapProgress]);
     const simInfo = useMemo(() => effortMode ? {
       shown: runShown,
       sample: simSample,
@@ -24020,6 +24493,11 @@ ${+period.toPrecision(4)}, 0`,
         setPolyMode("off");
         setShowPlots(true);
       },
+      onPlotLocus: () => {
+        setPlotTarget({ kind: "balance", id: "locus" });
+        setPolyMode("off");
+        setShowPlots(true);
+      },
       onPlotRatio: () => {
         setPlotTarget({ kind: "ratio", id: "ratio" });
         setPolyMode("off");
@@ -24031,6 +24509,12 @@ ${+period.toPrecision(4)}, 0`,
       onSimulateFlywheel: simulateFlywheel,
       onFlywheelCs: (Cs) => setFlywheel((f) => ({ ...f, Cs })),
       onGoToRest: goToRest,
+      onGoToEq: goToEquilibrium,
+      onPlotMap: () => {
+        setPlotTarget({ kind: "vib", id: "map" });
+        setPolyMode("off");
+        setShowPlots(true);
+      },
       onRelease: releaseFromRest,
       onVibOffset: (x) => setVibOffset(isFinite(x) ? x : null),
       onVibDuration: (x) => setSimSettings((s) => ({ ...s, duration: x })),
@@ -24085,7 +24569,7 @@ ${+period.toPrecision(4)}, 0`,
       setCuspJointId(id);
     };
     useEffect(() => {
-      const stillThere = plotTarget && (plotTarget.kind === "joint" ? joints.some((j2) => j2.id === plotTarget.id) : plotTarget.kind === "mech" ? dynamicsEligible : plotTarget.kind === "run" ? runShown : plotTarget.kind === "vib" ? runShown && vibrationEligible : plotTarget.kind === "balance" ? plotTarget.id === "tradeoff" ? !!balanceStudy?.ok : !!balanceResult?.ok || !!balancePending || !!balanceBusy : plotTarget.kind === "ratio" ? !runShown && !programMode : plotTarget.kind === "program" ? programMode : links.some((l) => l.id === plotTarget.id));
+      const stillThere = plotTarget && (plotTarget.kind === "joint" ? joints.some((j2) => j2.id === plotTarget.id) : plotTarget.kind === "mech" ? dynamicsEligible : plotTarget.kind === "run" ? runShown : plotTarget.kind === "vib" ? vibrationEligible && (plotTarget.id === "map" || runShown) : plotTarget.kind === "balance" ? plotTarget.id === "tradeoff" ? !!balanceStudy?.ok : !!balanceResult?.ok || !!balancePending || !!balanceBusy : plotTarget.kind === "ratio" ? !runShown && !programMode : plotTarget.kind === "program" ? programMode : links.some((l) => l.id === plotTarget.id));
       if (stillThere) return;
       if (runShown) {
         setPlotTarget({ kind: "run", id: "run" });
@@ -25685,6 +26169,41 @@ ${+period.toPrecision(4)}, 0`,
         const note = `Each point is the compromise for one weight w, from ${st.tradeoff[1].w} to ${st.tradeoff.at(-1).w}, with w = 0 the full force balance at the right. The dashed line is the compromise at w = ${balanceCompromise ? fmt2(balanceCompromise.w, balanceCompromise.w >= 100 ? 0 : balanceCompromise.w >= 1 ? 2 : 3) : "?"}.`;
         return { xs: xs2, xUnit: "\xB0", xName: "\u03B8\u2082", targetLabel: "Balancing: force against moment", charts: charts2, rowHeight: 320, note, noReadout: true };
       }
+      if (plotTarget.kind === "balance" && plotTarget.id === "locus") {
+        if (!balanceResult?.ok) return null;
+        const { before, after } = balanceResult;
+        const charts2 = [{
+          title: "Fsy against Fsx",
+          label: React.createElement(React.Fragment, null, "F", sub2("s,y"), " against F", sub2("s,x")),
+          unit: "N",
+          tab: "balance",
+          xs: before.Fsx,
+          xLabel: ["F", { sub: "s,x" }, " (N)"],
+          locus: true,
+          equalAspect: true,
+          fromZero: true,
+          series: [
+            { name: "before", color: T.chartA, values: before.Fsy },
+            { name: "after", color: T.chartB, xs: after.Fsx, values: after.Fsy }
+          ]
+        }];
+        const note = "The tip of the force on the frame over one crank turn, with the same scale on both axes. A circle is a rotating unbalance, a line a reciprocating one. The dot is the current crank angle. Click a point to move the crank there.";
+        return {
+          xs: balanceResult.xs,
+          xUnit: balanceResult.xUnit,
+          xName: balanceResult.xName,
+          targetLabel: "Balancing: force locus",
+          charts: charts2,
+          note,
+          noReadout: true,
+          csv: [
+            { head: "Fsx before (N)", values: before.Fsx },
+            { head: "Fsy before (N)", values: before.Fsy },
+            { head: "Fsx after (N)", values: after.Fsx },
+            { head: "Fsy after (N)", values: after.Fsy }
+          ]
+        };
+      }
       if (plotTarget.kind === "balance") {
         if (!balanceResult?.ok) return null;
         const about = jointNames[balanceResult.aboutId] ?? balanceResult.aboutId;
@@ -25708,6 +26227,62 @@ ${+period.toPrecision(4)}, 0`,
           ] }
         ];
         return { xs: balanceResult.xs, xUnit: balanceResult.xUnit, xName: balanceResult.xName, targetLabel: "Balancing: shaking force comparison", charts: charts2 };
+      }
+      if (plotTarget.kind === "vib" && plotTarget.id === "map") {
+        const m = restMapNow;
+        if (!m) return null;
+        if (!m.ok) return { xs: [0], xUnit: "", xName: "", targetLabel: "Rest positions", charts: [], note: m.message, noReadout: true };
+        const rot2 = m.rot, C = T.chartCategorical;
+        const X = (x) => rot2 ? x * 180 / Math.PI : x * scaleFactor;
+        const xs2 = m.xs.map(X), xLabel = rot2 ? "\u03B8\u2082 (\xB0)" : `s\u2082 (${unitLabel})`;
+        const eff = rot2 ? "torque" : "force";
+        const dots = (y) => [["stable", true, C[2]], ["unstable", false, T.chartB]].flatMap(([name, stable, color]) => {
+          const list = m.equilibria.filter((e) => e.stable === stable && y(e) != null);
+          return list.length ? [{ name, color, mode: "points", r: 5, xs: list.map((e) => X(e.x)), values: list.map(y) }] : [];
+        });
+        const cut = (values) => {
+          const a = values.filter(Number.isFinite).sort((p, q) => p - q);
+          if (a.length < 8) return {};
+          const q05 = a[Math.floor(0.05 * (a.length - 1))], q95 = a[Math.floor(0.95 * (a.length - 1))], s = q95 - q05;
+          return s > 0 && a[a.length - 1] - a[0] > 4 * s ? { yRange: [q05 - 0.5 * s, q95 + 0.5 * s], clip: true } : {};
+        };
+        const charts2 = [
+          {
+            title: `Net ${eff} at rest`,
+            label: React.createElement(React.Fragment, null, "Net ", eff, " at rest"),
+            unit: rot2 ? "N\xB7m" : "N",
+            tab: "vibration",
+            xs: xs2,
+            xLabel,
+            fromZero: true,
+            markNow: true,
+            ...cut(m.Q),
+            series: [{ name: eff, color: C[0], values: m.Q }, ...dots(() => 0)]
+          },
+          {
+            title: "Potential energy",
+            unit: "J",
+            tab: "vibration",
+            xs: xs2,
+            xLabel,
+            fromZero: true,
+            markNow: true,
+            ...cut(m.V),
+            series: [{ name: "V", color: C[0], values: m.V }, ...dots((e) => e.V)]
+          }
+        ];
+        const note = `Where the ${eff} on the input at rest is zero, the mechanism can rest. It is stable where the ${eff} falls through zero, a valley of the potential, and unstable where it rises, a peak. The potential counts gravity, springs, loads and the effort law, from the lowest rest position. The dashed line is the current ${rot2 ? "\u03B8\u2082" : "s\u2082"}.${m.balanced ? ` Here the ${eff} at rest is zero everywhere: the mechanism is balanced and stays wherever it is put.` : ""}`;
+        return {
+          xs: xs2,
+          xUnit: rot2 ? "\xB0" : unitLabel,
+          xName: rot2 ? "\u03B8\u2082" : "s\u2082",
+          targetLabel: "Rest positions",
+          charts: charts2,
+          note,
+          noReadout: true,
+          rowHeight: 260,
+          csv: [{ head: `net ${eff} (${rot2 ? "N\xB7m" : "N"})`, values: m.Q }, { head: "potential (J)", values: m.V }]
+        };
       }
       if (!cycleData) return null;
       const { samples } = cycleData;
@@ -26053,7 +26628,7 @@ ${+period.toPrecision(4)}, 0`,
         }
       }
       return { xs, xUnit, xName, targetLabel: `Link ${linkNumbers[id] ?? "?"}`, charts };
-    }, [cycleData, dynamicsCycleData, plotTarget, balanceResult, balanceStudy, balanceCompromise, scaleFactor, unitLabel, jointNames, linkNumbers, sliderNumbers, links, driverKind, crankLink, driverJoint, T, programMode, programModel, programTargets, mu, vibration, vibOverlay, simRun, joints, portsNow, effectiveLinks, withLoadLaws, elements, gravityOn, gravityMag]);
+    }, [cycleData, dynamicsCycleData, plotTarget, balanceResult, balanceStudy, balanceCompromise, scaleFactor, unitLabel, jointNames, linkNumbers, sliderNumbers, links, driverKind, crankLink, driverJoint, T, programMode, programModel, programTargets, mu, vibration, restMapNow, vibOverlay, simRun, joints, portsNow, effectiveLinks, withLoadLaws, elements, gravityOn, gravityMag]);
     const exportRunCsv = async () => {
       if (!runShown) return;
       if (!preparedRun?.ok) {
@@ -26134,7 +26709,7 @@ ${+period.toPrecision(4)}, 0`,
           return inp.kind === "rotation" ? v * 180 / Math.PI : v * scaleFactor;
         })
       })) : [];
-      const cols = [...inputCols, ...plotData.charts.filter((c) => !c.xs).flatMap((c) => c.series.map((s) => ({ head: `${c.title} ${s.name}${c.unit ? ` (${c.unit})` : ""}`, values: s.values })))];
+      const cols = [...inputCols, ...plotData.charts.filter((c) => !c.xs).flatMap((c) => c.series.map((s) => ({ head: `${c.title} ${s.name}${c.unit ? ` (${c.unit})` : ""}`, values: s.values }))), ...plotData.csv || []];
       const head = [`${plotData.xName} (${plotData.xUnit})`, ...cols.map((c) => c.head)];
       const cell = (v) => v === Infinity ? "inf" : v === -Infinity ? "-inf" : fmt2(v, 6);
       const xOut = plotData.xName === "\u03B8\u2082" ? (x) => (x % 360 + 360) % 360 : (x) => x;
@@ -30375,8 +30950,10 @@ ${+period.toPrecision(4)}, 0`,
         simTime: simSample?.t ?? simT,
         switches: runShown ? (simRun.events || []).filter((e) => e.kind === "switch") : null,
         vibrationPlots: runShown && vibrationEligible,
-        preparing: runDataBusy || clockPreparing,
-        preparationProgress: runDataProgress,
+        vibrationMapPlots: vibrationEligible,
+        preparing: runDataBusy || clockPreparing || restMapBusy && plotTarget?.kind === "vib" && plotTarget.id === "map",
+        preparationProgress: restMapBusy && plotTarget?.kind === "vib" ? restMapProgress : runDataProgress,
+        preparingLabel: restMapBusy && plotTarget?.kind === "vib" && plotTarget.id === "map" ? "Finding rest positions\u2026" : null,
         preparationPaused: runDataPaused,
         preparationError: preparedRun && !preparedRun.ok ? "A sample could not be reconstructed. Try simulating again with a shorter step." : null,
         onResumePreparation: resumeRunData,
@@ -30686,6 +31263,8 @@ ${+period.toPrecision(4)}, 0`,
         onFlywheelCs: resultsHandlers.onFlywheelCs,
         vibration: programMode ? null : vibInfo,
         onGoToRest: resultsHandlers.onGoToRest,
+        onGoToEq: resultsHandlers.onGoToEq,
+        onPlotMap: resultsHandlers.onPlotMap,
         onRelease: resultsHandlers.onRelease,
         onVibOffset: resultsHandlers.onVibOffset,
         onVibDuration: resultsHandlers.onVibDuration,
@@ -30716,6 +31295,7 @@ ${+period.toPrecision(4)}, 0`,
         onApplyCompromise: resultsHandlers.onApplyCompromise,
         onPlotTradeoff: resultsHandlers.onPlotTradeoff,
         onCompareBalance: resultsHandlers.onCompareBalance,
+        onPlotLocus: resultsHandlers.onPlotLocus,
         gravityOn,
         setGravityOn,
         gravityMag,
@@ -38722,6 +39302,142 @@ ${+period.toPrecision(4)}, 0`,
     }
     return summarize(per, targets.n, span);
   }
+  var segCache = new WeakMap();
+  function targetSegments(targets, closed) {
+    let c = segCache.get(targets);
+    if (c && c.closed === closed) return c;
+    const n2 = targets.n;
+    const m = Math.max(1, closed ? n2 : n2 - 1);
+    c = { closed, m, ax: new Float64Array(m), ay: new Float64Array(m), dx: new Float64Array(m), dy: new Float64Array(m), inv2: new Float64Array(m) };
+    for (let i = 0; i < m; i++) {
+      const j = (i + 1) % n2;
+      c.ax[i] = targets.xs[i];
+      c.ay[i] = targets.ys[i];
+      c.dx[i] = targets.xs[j] - targets.xs[i];
+      c.dy[i] = targets.ys[j] - targets.ys[i];
+      const l2 = c.dx[i] * c.dx[i] + c.dy[i] * c.dy[i];
+      c.inv2[i] = l2 > 1e-18 ? 1 / l2 : 0;
+    }
+    segCache.set(targets, c);
+    return c;
+  }
+  function d2ToTargetPath(S, px, py) {
+    let bd = Infinity;
+    for (let k = 0; k < S.m; k++) {
+      const ex = px - S.ax[k], ey = py - S.ay[k];
+      let t = (ex * S.dx[k] + ey * S.dy[k]) * S.inv2[k];
+      t = t < 0 ? 0 : t > 1 ? 1 : t;
+      const qx = ex - t * S.dx[k], qy = ey - t * S.dy[k];
+      const d2 = qx * qx + qy * qy;
+      if (d2 < bd) bd = d2;
+    }
+    return bd;
+  }
+  var scratch = { steps: 0, d2: null, len: null, gap: null, w1: null };
+  function revScratch(steps) {
+    if (scratch.steps !== steps) {
+      scratch.steps = steps;
+      scratch.d2 = new Float64Array(steps);
+      scratch.len = new Float64Array(steps);
+      scratch.gap = new Uint8Array(steps);
+      scratch.w1 = new Float64Array(steps);
+    }
+    return scratch;
+  }
+  function pathDeviationTwoSided(buf, targets, span = 1, closed = true) {
+    if (!targets || !targets.n) return null;
+    const n2 = targets.n;
+    const { steps, xs, ys, ok, ids } = buf;
+    const per = new Float64Array(n2);
+    let fMax = 0, fSum2 = 0, near0 = null, nearN = null;
+    for (let i = 0; i < n2; i++) {
+      const near = nearestOnBuffer(buf, targets.xs[i], targets.ys[i]);
+      if (!near) return { max: Infinity, rms: Infinity, maxFrac: Infinity, rmsFrac: Infinity, per, ok: false };
+      const d = Math.sqrt(near.d2);
+      per[i] = d;
+      if (d > fMax) fMax = d;
+      fSum2 += d * d;
+      if (i === 0) near0 = near;
+      if (i === n2 - 1) nearN = near;
+    }
+    const fRms = Math.sqrt(fSum2 / n2);
+    const S = targetSegments(targets, closed);
+    const { d2, len, gap: gap2, w1 } = revScratch(steps);
+    for (let i = 0; i < steps; i++) {
+      const j = i + 1 === steps ? 0 : i + 1;
+      if (!ok[i] || !ok[j] || ids[i] !== ids[j]) {
+        len[i] = 0;
+        gap2[i] = 1;
+        d2[i] = 0;
+        continue;
+      }
+      gap2[i] = 0;
+      len[i] = Math.hypot(xs[j] - xs[i], ys[j] - ys[i]);
+      d2[i] = d2ToTargetPath(S, 0.5 * (xs[i] + xs[j]), 0.5 * (ys[i] + ys[j]));
+    }
+    let useArc = 1, gapOn1 = false, gapOn2 = false;
+    if (closed || n2 < 2) {
+      for (let k = 0; k < steps; k++) w1[k] = 1;
+    } else {
+      const pA = near0.i + near0.t, pB = nearN.i + nearN.t;
+      let len1 = pB - pA;
+      if (len1 < 0) len1 += steps;
+      const ov = (a, b) => {
+        const hi = b < len1 ? b : len1;
+        return hi > a ? hi - a : 0;
+      };
+      for (let k = 0; k < steps; k++) {
+        let s = k - pA;
+        if (s < 0) s += steps;
+        const w = s + 1 <= steps ? ov(s, s + 1) : ov(s, steps) + ov(0, s + 1 - steps);
+        w1[k] = w;
+        if (gap2[k]) {
+          if (w > 1e-9) gapOn1 = true;
+          if (1 - w > 1e-9) gapOn2 = true;
+        }
+      }
+    }
+    let S1 = 0, W1 = 0, S2 = 0, W2 = 0;
+    for (let k = 0; k < steps; k++) {
+      const l = len[k];
+      if (!(l > 0)) continue;
+      const a = w1[k] * l, b = (1 - w1[k]) * l;
+      S1 += a * d2[k];
+      W1 += a;
+      S2 += b * d2[k];
+      W2 += b;
+    }
+    if (!closed && n2 >= 2) {
+      const minW = 1e-9 * span;
+      const e1 = W1 > minW, e2 = W2 > minW;
+      const m1 = e1 ? S1 / W1 : Infinity, m2 = e2 ? S2 / W2 : Infinity;
+      if (e1 && e2) {
+        if (gapOn1 !== gapOn2) useArc = gapOn1 ? 2 : 1;
+        else useArc = m1 <= m2 ? 1 : 2;
+      } else useArc = e1 ? 1 : 2;
+    }
+    const Ws = useArc === 1 ? W1 : W2, Ss = useArc === 1 ? S1 : S2;
+    if (!(Ws > 0)) return { max: Infinity, rms: Infinity, maxFrac: Infinity, rmsFrac: Infinity, per, ok: false };
+    let rMax2 = 0;
+    for (let k = 0; k < steps; k++) {
+      if (!(len[k] > 0)) continue;
+      const w = useArc === 1 ? w1[k] : 1 - w1[k];
+      if (w > 1e-9 && d2[k] > rMax2) rMax2 = d2[k];
+    }
+    const rRms = Math.sqrt(Ss / Ws), rMax = Math.sqrt(rMax2);
+    const rms = Math.sqrt(0.5 * (fRms * fRms + rRms * rRms));
+    const max = fMax > rMax ? fMax : rMax;
+    return {
+      max,
+      rms,
+      maxFrac: max / span,
+      rmsFrac: rms / span,
+      per,
+      ok: true,
+      fwd: { rms: fRms, max: fMax, rmsFrac: fRms / span, maxFrac: fMax / span },
+      rev: { rms: rRms, max: rMax, rmsFrac: rRms / span, maxFrac: rMax / span }
+    };
+  }
   function timedDeviation(buf, targets, theta0, span = 1) {
     if (!targets || !targets.n || !targets.timed) return null;
     const { steps, xs, ys, ok, ids } = buf;
@@ -39173,7 +39889,7 @@ ${+period.toPrecision(4)}, 0`,
   };
   function scoreSweep(buf, ctx, geom, runs, worst) {
     const { targets, span, centroid, requireRotatable, timed, dir } = ctx;
-    const dev = timed ? timedDeviation(buf, targets, geom.theta0, span) : pathDeviation(buf, targets, span);
+    const dev = timed ? timedDeviation(buf, targets, geom.theta0, span) : pathDeviationTwoSided(buf, targets, span, ctx.closed);
     if (!dev || !isFinite(dev.rmsFrac)) return null;
     const r = {
       a: geom.a,
@@ -39206,7 +39922,9 @@ ${+period.toPrecision(4)}, 0`,
       span: spanOfTargets(targets),
       centroid: centroidOfTargets(targets),
 
-      requireRotatable: !!doc2.closed
+      requireRotatable: !!doc2.closed,
+
+      closed: !!doc2.closed
     };
     const { span, centroid } = ctx;
     const lo = new Float64Array(nx), hi = new Float64Array(nx);
@@ -39634,43 +40352,43 @@ ${+period.toPrecision(4)}, 0`,
   function makeDyadScratch(steps) {
     return { steps, ok: new Uint8Array(steps), Dx: new Float64Array(steps), Dy: new Float64Array(steps), theta6: new Float64Array(steps) };
   }
-  function rangePtpDeg(scratch, steps, startIdx, len) {
+  function rangePtpDeg(scratch2, steps, startIdx, len) {
     let lo = Infinity, hi = -Infinity, any = false;
     for (let k = 0; k < len; k++) {
       const i = (startIdx + k) % steps;
-      if (!scratch.ok[i]) continue;
+      if (!scratch2.ok[i]) continue;
       any = true;
-      if (scratch.theta6[i] < lo) lo = scratch.theta6[i];
-      if (scratch.theta6[i] > hi) hi = scratch.theta6[i];
+      if (scratch2.theta6[i] < lo) lo = scratch2.theta6[i];
+      if (scratch2.theta6[i] > hi) hi = scratch2.theta6[i];
     }
     return any ? (hi - lo) * 180 / Math.PI : Infinity;
   }
-  function rangeWorstTransmission(fourbarBuf, scratch, R, O6, L6, startIdx, len) {
+  function rangeWorstTransmission(fourbarBuf, scratch2, R, O6, L6, startIdx, len) {
     const steps = fourbarBuf.steps;
     let worst = Infinity, any = false;
     for (let k = 0; k < len; k++) {
       const i = (startIdx + k) % steps;
-      if (!scratch.ok[i]) continue;
+      if (!scratch2.ok[i]) continue;
       any = true;
       const P3 = { x: fourbarBuf.xs[i], y: fourbarBuf.ys[i] };
-      const D = { x: scratch.Dx[i], y: scratch.Dy[i] };
+      const D = { x: scratch2.Dx[i], y: scratch2.Dy[i] };
       const mu = dyadTransmissionAngle(P3, D, O6, R, L6);
       worst = Math.min(worst, mu, 180 - mu);
     }
     return any ? worst : 0;
   }
-  function walkDyadRange(fourbarBuf, R, O6, L6, startIdx, len, seedIdx, C, scratch) {
+  function walkDyadRange(fourbarBuf, R, O6, L6, startIdx, len, seedIdx, C, scratch2) {
     const steps = fourbarBuf.steps;
     const at = (i) => ({ x: fourbarBuf.xs[i], y: fourbarBuf.ys[i] });
     const STEP_EPS = 1e-9 * (R + L6);
-    for (let k = 0; k < len; k++) scratch.ok[(startIdx + k) % steps] = 0;
+    for (let k = 0; k < len; k++) scratch2.ok[(startIdx + k) % steps] = 0;
     if (!fourbarBuf.ok[seedIdx]) return { ok: false, ptpDeg: Infinity, branchFlips: 0, reachFailures: 0, worstTransmission: 0 };
     const seed = solveDyadAt(at(seedIdx), R, O6, L6, C);
     if (!seed) return { ok: false, ptpDeg: Infinity, branchFlips: 0, reachFailures: 1, worstTransmission: 0 };
-    scratch.ok[seedIdx] = 1;
-    scratch.Dx[seedIdx] = seed.D.x;
-    scratch.Dy[seedIdx] = seed.D.y;
-    scratch.theta6[seedIdx] = seed.theta6;
+    scratch2.ok[seedIdx] = 1;
+    scratch2.Dx[seedIdx] = seed.D.x;
+    scratch2.Dy[seedIdx] = seed.D.y;
+    scratch2.theta6[seedIdx] = seed.theta6;
     const seedOffset = ((seedIdx - startIdx) % steps + steps) % steps;
     const cyclic = len === steps;
     let branchFlips = 0, reachFailures = 0;
@@ -39682,9 +40400,9 @@ ${+period.toPrecision(4)}, 0`,
         else if (rel < 0 || rel >= len) break;
         const i = (startIdx + rel) % steps;
         if (!fourbarBuf.ok[i]) break;
-        if (cyclic && scratch.ok[i]) {
+        if (cyclic && scratch2.ok[i]) {
           const s = solveDyadAt(at(i), R, O6, L6, prevD);
-          const gap2 = Math.hypot(scratch.Dx[i] - prevD.x, scratch.Dy[i] - prevD.y);
+          const gap2 = Math.hypot(scratch2.Dx[i] - prevD.x, scratch2.Dy[i] - prevD.y);
           if (s && gap2 > 0.5 * s.sep && gap2 > STEP_EPS) branchFlips++;
           return true;
         }
@@ -39698,27 +40416,27 @@ ${+period.toPrecision(4)}, 0`,
         let d = r.theta6 - prevWrapped;
         if (d > Math.PI) offset -= 2 * Math.PI;
         else if (d < -Math.PI) offset += 2 * Math.PI;
-        scratch.ok[i] = 1;
-        scratch.Dx[i] = r.D.x;
-        scratch.Dy[i] = r.D.y;
-        scratch.theta6[i] = r.theta6 + offset;
+        scratch2.ok[i] = 1;
+        scratch2.Dx[i] = r.D.x;
+        scratch2.Dy[i] = r.D.y;
+        scratch2.theta6[i] = r.theta6 + offset;
         prevD = r.D;
         prevWrapped = r.theta6;
       }
       return false;
     };
     if (!walkDir(1)) walkDir(-1);
-    const ptpDeg = rangePtpDeg(scratch, steps, startIdx, len);
-    const worstTransmission = rangeWorstTransmission(fourbarBuf, scratch, R, O6, L6, startIdx, len);
+    const ptpDeg = rangePtpDeg(scratch2, steps, startIdx, len);
+    const worstTransmission = rangeWorstTransmission(fourbarBuf, scratch2, R, O6, L6, startIdx, len);
     return { ok: reachFailures === 0 && isFinite(ptpDeg), ptpDeg, branchFlips, reachFailures, worstTransmission };
   }
-  function sweepSixbarFull(fourbarBuf, R, O6, L6, windowStartIdx, windowLen, C, scratch) {
+  function sweepSixbarFull(fourbarBuf, R, O6, L6, windowStartIdx, windowLen, C, scratch2) {
     const steps = fourbarBuf.steps;
     const seedIdx = (windowStartIdx + Math.floor((windowLen - 1) / 2)) % steps;
-    const full = walkDyadRange(fourbarBuf, R, O6, L6, 0, steps, seedIdx, C, scratch);
+    const full = walkDyadRange(fourbarBuf, R, O6, L6, 0, steps, seedIdx, C, scratch2);
     const window2 = {
-      ptpDeg: rangePtpDeg(scratch, steps, windowStartIdx, windowLen),
-      worstTransmission: rangeWorstTransmission(fourbarBuf, scratch, R, O6, L6, windowStartIdx, windowLen)
+      ptpDeg: rangePtpDeg(scratch2, steps, windowStartIdx, windowLen),
+      worstTransmission: rangeWorstTransmission(fourbarBuf, scratch2, R, O6, L6, windowStartIdx, windowLen)
     };
     return { ...full, strokeDeg: full.ptpDeg, window: window2 };
   }
@@ -39810,12 +40528,12 @@ ${+period.toPrecision(4)}, 0`,
     const O6 = { x: (C1.x + C2.x) / 2 + t * L * nx, y: (C1.y + C2.y) / 2 + t * L * ny };
     return { R: Math.exp(logK) * (pair2.w1.R + pair2.w2.R) / 2, O6, L6: Math.hypot(O6.x - C1.x, O6.y - C1.y), t, side };
   }
-  function dwellSwingDeg(scratch, steps, pair2, O6) {
+  function dwellSwingDeg(scratch2, steps, pair2, O6) {
     const mid = (w) => (w.startIdx + Math.floor((w.len - 1) / 2)) % steps;
     const i1 = mid(pair2.w1), i2 = mid(pair2.w2);
-    if (!scratch.ok[i1] || !scratch.ok[i2]) return 0;
-    const a1 = Math.atan2(scratch.Dy[i1] - O6.y, scratch.Dx[i1] - O6.x);
-    const a2 = Math.atan2(scratch.Dy[i2] - O6.y, scratch.Dx[i2] - O6.x);
+    if (!scratch2.ok[i1] || !scratch2.ok[i2]) return 0;
+    const a1 = Math.atan2(scratch2.Dy[i1] - O6.y, scratch2.Dx[i1] - O6.x);
+    const a2 = Math.atan2(scratch2.Dy[i2] - O6.y, scratch2.Dx[i2] - O6.x);
     let d = a2 - a1;
     d -= 2 * Math.PI * Math.round(d / (2 * Math.PI));
     return Math.abs(d) * 180 / Math.PI;
@@ -40730,6 +41448,8 @@ ${+period.toPrecision(4)}, 0`,
   var LimitNextIcon = () => React.createElement("svg", { width: "15", height: "15", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" }, React.createElement("path", { d: "M18 5v14M6 5l7 7-7 7" }));
   var GifIcon3 = () => React.createElement("svg", { width: "15", height: "15", viewBox: "0 0 24 24" }, React.createElement("text", { x: "12", y: "17", fontSize: "16", fontWeight: "700", letterSpacing: "-1.1", textAnchor: "middle", fill: "currentColor" }, "GIF"));
   var ResetIcon = () => React.createElement("svg", { width: "14", height: "14", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2.2", strokeLinecap: "round", strokeLinejoin: "round" }, React.createElement("path", { d: "M3 12a9 9 0 1 0 2.13-5.82" }), React.createElement("path", { d: "M3 4v5h5" }));
+  var UndoIcon = () => React.createElement("svg", { width: "14", height: "14", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2.2", strokeLinecap: "round", strokeLinejoin: "round" }, React.createElement("path", { d: "M9 7h6.5a4.5 4.5 0 0 1 0 9H8" }), React.createElement("path", { d: "m12 4-3 3 3 3" }));
+  var ClearIcon = () => React.createElement("svg", { width: "14", height: "14", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2.2", strokeLinecap: "round", strokeLinejoin: "round" }, React.createElement("path", { d: "M4 7h16M9 7V4.5h6V7" }), React.createElement("path", { d: "M6 7l1 13h10l1-13" }), React.createElement("path", { d: "M10 11v5M14 11v5" }));
   var ConstructionIcon = () => React.createElement("svg", { width: "14", height: "14", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2.2", strokeLinecap: "round", strokeLinejoin: "round" }, React.createElement("path", { d: "M12 3v2.2" }), React.createElement("path", { d: "M12 5.2 5 20M12 5.2l7 14.8" }), React.createElement("path", { d: "M5 20h14" }));
   var GridIcon = () => React.createElement("svg", { width: "14", height: "14", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2.2", strokeLinecap: "round", strokeLinejoin: "round" }, React.createElement("rect", { x: "3", y: "3", width: "18", height: "18", rx: "1.5" }), React.createElement("path", { d: "M3 9h18M3 15h18M9 3v18M15 3v18" }));
   var ValuesIcon = () => React.createElement("svg", { width: "14", height: "14", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2.2", strokeLinecap: "round", strokeLinejoin: "round" }, React.createElement("path", { d: "M8 4H5v16h3M16 4h3v16h-3" }), React.createElement("path", { d: "M9.5 9l5 6M14.5 9l-5 6" }));
@@ -41057,6 +41777,23 @@ ${+period.toPrecision(4)}, 0`,
     const num7 = useNumRaw(v, on);
     return React.createElement("label", { style: { display: "block" } }, label != null && React.createElement("div", { style: fieldLabel(T) }, label), React.createElement("input", { type: "number", step: step3, "aria-label": label == null ? name : void 0, ...num7 }));
   };
+  var PointCell = ({ v, on, label, step: step3 }) => {
+    const num7 = useNumRaw(v, on);
+    return React.createElement(
+      "input",
+      {
+        type: "number",
+        step: step3,
+        "aria-label": label,
+        ...num7,
+        style: { width: "100%", boxSizing: "border-box", padding: "3px 6px", fontSize: 12, fontVariantNumeric: "tabular-nums" }
+      }
+    );
+  };
+  var PointTable = ({ T, pts, onSet, xLabel = "x", yLabel = "y", step: step3 = "0.1", maxHeight = 260 }) => {
+    const head = { fontSize: 10, color: T.textMuted, fontWeight: 600, textAlign: "left", padding: "4px 4px 3px", background: T.panel, position: "sticky", top: 0, zIndex: 1 };
+    return React.createElement("div", { style: { maxHeight, overflowY: "auto", border: `1px solid ${T.border2}`, borderRadius: 4, padding: "0 4px 2px", background: T.panel } }, React.createElement("table", { style: { width: "100%", borderCollapse: "collapse", tableLayout: "fixed" } }, React.createElement("thead", null, React.createElement("tr", null, React.createElement("th", { scope: "col", style: { ...head, width: 22, textAlign: "center", padding: "4px 0 3px" } }, "#"), React.createElement("th", { scope: "col", style: head }, xLabel), React.createElement("th", { scope: "col", style: head }, yLabel))), React.createElement("tbody", null, pts.map((p, i) => React.createElement("tr", { key: i }, React.createElement("td", { style: { padding: "0 0 2px", fontSize: 10, color: T.textMuted, textAlign: "center", fontVariantNumeric: "tabular-nums" } }, i + 1), React.createElement("td", { style: { padding: "0 2px 2px" } }, React.createElement(PointCell, { v: p.x, step: step3, on: (v) => onSet(i, { x: v }), label: `Point ${i + 1}, ${xLabel}` })), React.createElement("td", { style: { padding: "0 2px 2px" } }, React.createElement(PointCell, { v: p.y, step: step3, on: (v) => onSet(i, { y: v }), label: `Point ${i + 1}, ${yLabel}` })))))));
+  };
 
   var angleOf2 = (O, P3) => Math.atan2(P3.y - O.y, P3.x - O.x);
   var nearAngle = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b))) < 1e-7;
@@ -41249,7 +41986,7 @@ ${+period.toPrecision(4)}, 0`,
         v: [fmt2(dev.max, 4), `${fmt2(100 * dev.maxFrac, 2)}%`],
         col: inferred ? T.text : verdict(T, dev.maxFrac < 0.02 ? "good" : dev.maxFrac < 0.08 ? "fair" : "bad")
       }
-    ), targetDoc && React.createElement(Row2, { T, k: "Measured at", v: `${targetDoc.pts.length} points` })), React.createElement(ResNote, { T }, matched ? timing && r.dir ? "Each target is compared with the coupler point at its own crank angle. Only the angle differences between targets are matched." : "Distance from each target to the nearest coupler-curve point. This constrains shape, not timing; the curve may wander elsewhere. Check the drawing." : inferred ? "Shows how far the curve strays between the points it hits exactly, measured against an inferred spline through them, not a specification." : "Distance from each reference point to the coupler curve."));
+    ), dev.fwd && React.createElement(Row2, { T, k: "To curve", v: [fmt2(dev.fwd.rms, 4), `${fmt2(100 * dev.fwd.rmsFrac, 2)}%`] }), dev.rev && React.createElement(Row2, { T, k: "To target", v: [fmt2(dev.rev.rms, 4), `${fmt2(100 * dev.rev.rmsFrac, 2)}%`] }), targetDoc && React.createElement(Row2, { T, k: "Measured at", v: `${targetDoc.pts.length} points` })), React.createElement(ResNote, { T }, matched ? timing && r.dir ? "Each target is compared with the coupler point at its own crank angle. Only the angle differences between targets are matched." : dev.fwd ? "RMS and Max cover both directions. To curve is each target to the nearest point on the curve, and To target is each part of the curve to the target. This constrains shape, not timing. For an open target, only the working stroke is compared." : "Distance from each target to the nearest coupler-curve point. This constrains shape, not timing; the curve may wander elsewhere. Check the drawing." : inferred ? "Shows how far the curve strays between the points it hits exactly, measured against an inferred spline through them, not a specification." : "Distance from each reference point to the coupler curve."));
     return React.createElement(React.Fragment, null, matched && devRow, matched ? React.createElement(React.Fragment, null, React.createElement(Head, { T, col: T.accentPurple, label: "Defects" }), React.createElement(ResTable, { T, bare: true }, React.createElement(Defect, { bad: d.branch, label: "Branch", note: "The closed target is covered in two separate arcs, requiring the linkage to be dismantled halfway around." })), React.createElement(ResNote, { T }, clean ? "One continuous crank motion covers the whole target." : "Try matching again, or mark the target open if a rocker is acceptable.")) : React.createElement(
       PositionDefects,
       {
@@ -45311,7 +46048,7 @@ ${+period.toPrecision(4)}, 0`,
     ), React.createElement(
       "button",
       {
-        className: "btn",
+        className: "btn danger",
         style: { flex: 1 },
         disabled: !pathTarget || optBusy,
         onClick: () => {
@@ -45330,35 +46067,16 @@ ${+period.toPrecision(4)}, 0`,
         style: { marginBottom: 10 },
         title: "A closed loop draws its curve back to the first point"
       }
-    ), React.createElement("div", { style: { display: "flex", gap: 6, marginBottom: 6 } }, React.createElement(
-      "button",
-      {
-        className: "btn",
-        style: { flex: 1 },
-        disabled: !pathDraft.length,
-        onClick: () => editDraft(pathDraft.slice(0, -1))
-      },
-      "Undo point"
-    ), React.createElement(
-      "button",
-      {
-        className: "btn",
-        style: { flex: 1 },
-        disabled: !pathDraft.length,
-        onClick: () => editDraft([])
-      },
-      "Clear"
-    )), React.createElement("div", { style: { display: "flex", gap: 6 } }, React.createElement("button", { className: "btn", style: { flex: 1 }, onClick: cancelPathDraft }, "Cancel"), React.createElement(
+    ), React.createElement("div", { style: { display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 6 } }, React.createElement("button", { className: "btn", onClick: cancelPathDraft }, "Cancel"), React.createElement(
       "button",
       {
         className: "btn pri",
-        style: { flex: 1 },
         disabled: pathDraft.length < 2,
         onClick: () => finalizePathDraft(),
         title: "Smooth these points into a spline and use it as the target curve"
       },
       "Done"
-    ))) : pathTarget ? React.createElement(React.Fragment, null, React.createElement("div", { style: { fontSize: 11.5, color: T.textMuted, marginBottom: 10, lineHeight: 1.4 } }, pathTarget.pts.length, " points in", pathTarget.meta.source === "analyzer" ? " from the analyzer" : pathTarget.meta.source === "draw" ? " from your drawing" : "", isTimed(pathTarget) ? ", timed" : ", untimed", pathTarget.units ? ` \xB7 ${fmt2(pathTarget.units.scaleFactor, 4)} ${pathTarget.units.unitLabel}/unit` : "", ".", " ", "Resampled to ", pathTargetDoc ? pathTargetDoc.pts.length : 0, " evenly spaced along its length."), pathCtrl && React.createElement(React.Fragment, null, React.createElement("div", { style: S.secLabel }, "Spline points"), React.createElement("div", { style: { fontSize: 11.5, color: T.textMuted, marginBottom: 8, lineHeight: 1.4 } }, "The spline passes through these points. Drag them on the canvas or edit them here. The canvas values button shows their coordinates."), React.createElement("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 5, marginBottom: 12 } }, pathCtrl.map((p, i) => React.createElement(React.Fragment, { key: i }, React.createElement(LblNum2, { T, label: React.createElement(React.Fragment, null, "x", React.createElement(Sub, null, i + 1)), v: p.x, step: "0.1", on: (v) => setCtrlPt(i, { x: v }) }), React.createElement(LblNum2, { T, label: React.createElement(React.Fragment, null, "y", React.createElement(Sub, null, i + 1)), v: p.y, step: "0.1", on: (v) => setCtrlPt(i, { y: v }) }))))), React.createElement("div", { style: S.secLabel }, "Resample to"), React.createElement(
+    ))) : pathTarget ? React.createElement(React.Fragment, null, React.createElement("div", { style: { fontSize: 11.5, color: T.textMuted, marginBottom: 10, lineHeight: 1.4 } }, pathTarget.pts.length, " points in", pathTarget.meta.source === "analyzer" ? " from the analyzer" : pathTarget.meta.source === "draw" ? " from your drawing" : "", isTimed(pathTarget) ? ", timed" : ", untimed", pathTarget.units ? ` \xB7 ${fmt2(pathTarget.units.scaleFactor, 4)} ${pathTarget.units.unitLabel}/unit` : "", ".", " ", "Resampled to ", pathTargetDoc ? pathTargetDoc.pts.length : 0, " evenly spaced along its length."), pathCtrl && React.createElement(React.Fragment, null, React.createElement("div", { style: S.secLabel }, "Spline points"), React.createElement("div", { style: { fontSize: 11.5, color: T.textMuted, marginBottom: 8, lineHeight: 1.4 } }, "The spline passes through these points. Drag them on the canvas or edit them here. The canvas values button shows their coordinates."), React.createElement("div", { style: { marginBottom: 12 } }, React.createElement(PointTable, { T, pts: pathCtrl, onSet: setCtrlPt }))), React.createElement("div", { style: S.secLabel }, "Resample to"), React.createElement(
       RangeNum,
       {
         v: pathResample,
@@ -45709,71 +46427,15 @@ ${+period.toPrecision(4)}, 0`,
       gap: 5,
       padding: 5,
       ...canvasPanel(T)
-    } }, [
-      {
-        id: "reset",
-        icon: React.createElement(ResetIcon, null),
-        on: false,
-
-        label: mode === "path" ? pathSub === "target" ? "Clear target curve" : "Reset precision points" : "Reset postures",
-        tip: mode === "path" ? pathSub === "target" ? pathDraft ? "Clear the points drawn so far" : "Clear the target curve" : "Put the precision points back where they started" : "Put the postures, the coupler length, and every dragged pivot back where they started",
-        click: () => {
-          if (mode === "path" && pathSub === "target") {
-            if (pathDraft) {
-              if (pathDraft.length) editDraft([]);
-            } else {
-              setPathTarget(null);
-              setPathMatch(null);
-            }
-          } else resetPostures();
-        }
-      },
-      {
-        id: "construction",
-        icon: React.createElement(ConstructionIcon, null),
-        on: showConstruction,
-        label: "Construction geometry",
-        tip: "Show the perpendicular bisectors and circles the synthesis is built from",
-        click: () => setShowConstruction((s) => !s)
-      },
-      {
-        id: "grid",
-        icon: React.createElement(GridIcon, null),
-        on: snapToGrid2,
-        label: "Snap to grid",
-        tip: "Round every dragged point to the nearest grid division",
-        click: () => setSnapToGrid((s) => !s)
-      },
-      {
-        id: "values",
-        icon: React.createElement(ValuesIcon, null),
-        on: showValues,
-        label: "Show values",
-        tip: "Print coordinates next to the point labels, and the size of each angle",
-        click: () => setShowValues((s) => !s)
-      },
-
-      ...mode === "path" && pathSub === "target" && !(pathTarget && pathTarget.meta.source !== "draw") ? [
-        {
-          id: "draw",
-          icon: React.createElement(DrawIcon, null),
-          on: pathDrawArmed,
-          label: pathDraft ? pathDrawArmed ? "Pause drawing" : "Resume drawing" : pathCtrl ? "Add points" : "Draw",
-          tip: "Click points on the canvas and smooth them into a spline",
-          click: () => {
-            if (!pathDraft) startPathDraft();
-            else setPathDrawArmed((a) => !a);
-          }
-        }
-      ] : []
-    ].map((t) => (
-
-      React.createElement("div", { key: t.id, style: { position: "relative", display: "flex" } }, React.createElement(
+    } }, (() => {
+      const inTarget = mode === "path" && pathSub === "target";
+      const railButton = (t) => React.createElement("div", { key: t.id, style: { position: "relative", display: "flex" } }, React.createElement(
         "button",
         {
-          className: "btn" + (t.on ? " on" : ""),
+          className: "btn" + (t.on ? " on" : "") + (t.danger ? " danger" : ""),
           "aria-label": `${t.label}: ${t.tip}`,
-          ...t.id === "reset" ? {} : { "aria-pressed": t.on },
+          disabled: t.disabled,
+          ...t.action ? {} : { "aria-pressed": t.on },
           style: { display: "flex", alignItems: "center", justifyContent: "center", padding: "6px 9px" },
           onClick: t.click,
           onPointerEnter: () => setHoverCanvasTool(t.id),
@@ -45782,7 +46444,7 @@ ${+period.toPrecision(4)}, 0`,
           onBlur: () => setHoverCanvasTool((h) => h === t.id ? null : h)
         },
         t.icon
-      ), hoverCanvasTool === t.id && React.createElement("div", { role: "tooltip", style: {
+      ), hoverCanvasTool === t.id && !t.disabled && React.createElement("div", { role: "tooltip", style: {
         position: "absolute",
         left: "calc(100% + 8px)",
         top: "50%",
@@ -45795,8 +46457,87 @@ ${+period.toPrecision(4)}, 0`,
         color: T.text,
         padding: "5px 9px",
         ...canvasPanel(T)
-      } }, React.createElement("b", { style: { color: T.text } }, t.label), React.createElement("span", { style: { color: T.textSub } }, ": ", t.tip)))
-    ))), React.createElement("div", { className: "zoombox", style: S.zoomBox }, React.createElement("button", { style: S.zoomBtn, "aria-label": "Zoom in", title: "Zoom in", onClick: () => zoomBtn(1.2) }, "+"), React.createElement("span", { style: S.zoomLbl }, Math.round(view.zoom * 100), "%"), React.createElement("button", { style: S.zoomBtn, "aria-label": "Zoom out", title: "Zoom out", onClick: () => zoomBtn(1 / 1.2) }, "\u2212"), React.createElement("button", { style: S.zoomBtn, "aria-label": "Reset zoom and pan", title: "Reset zoom and pan", onClick: resetView }, "\u27F3"), React.createElement("button", { style: { ...S.zoomBtn, width: "auto", padding: "0 8px", fontSize: 11 }, "aria-label": "Fit mechanism to view", title: "Fit mechanism to view", onClick: resetView }, "Fit")), React.createElement(StatusToast, { T, msg: saveMsg, style: { top: 48, right: 10 } }), React.createElement(CopyrightTag, { T }), mode === "dwell" && !(dwellResult && dwellResult.result.ok) && React.createElement("div", { style: {
+      } }, React.createElement("b", { style: { color: T.text } }, t.label), React.createElement("span", { style: { color: T.textSub } }, ": ", t.tip)));
+      const viewTools = [
+        ...inTarget ? [] : [
+          {
+            id: "reset",
+            action: true,
+            icon: React.createElement(ResetIcon, null),
+            label: mode === "path" ? "Reset precision points" : "Reset postures",
+            tip: mode === "path" ? "Put the precision points back where they started" : "Put the postures, the coupler length, and every dragged pivot back where they started",
+            click: () => resetPostures()
+          }
+        ],
+        {
+          id: "construction",
+          icon: React.createElement(ConstructionIcon, null),
+          on: showConstruction,
+          label: "Construction geometry",
+          tip: "Show the perpendicular bisectors and circles the synthesis is built from",
+          click: () => setShowConstruction((s) => !s)
+        },
+        {
+          id: "grid",
+          icon: React.createElement(GridIcon, null),
+          on: snapToGrid2,
+          label: "Snap to grid",
+          tip: "Round every dragged point to the nearest grid division",
+          click: () => setSnapToGrid((s) => !s)
+        },
+        {
+          id: "values",
+          icon: React.createElement(ValuesIcon, null),
+          on: showValues,
+          label: "Show values",
+          tip: "Print coordinates next to the point labels, and the size of each angle",
+          click: () => setShowValues((s) => !s)
+        }
+      ];
+      const drawTools = !inTarget ? [] : [
+        ...!(pathTarget && pathTarget.meta.source !== "draw") ? [
+          {
+            id: "draw",
+            icon: React.createElement(DrawIcon, null),
+            on: pathDrawArmed,
+            label: pathDraft ? pathDrawArmed ? "Pause drawing" : "Resume drawing" : pathCtrl ? "Add points" : "Draw",
+            tip: "Click points on the canvas and smooth them into a spline",
+            click: () => {
+              if (!pathDraft) startPathDraft();
+              else setPathDrawArmed((a) => !a);
+            }
+          }
+        ] : [],
+        ...pathDraft ? [
+          {
+            id: "undo-point",
+            action: true,
+            icon: React.createElement(UndoIcon, null),
+            label: "Undo point",
+            tip: "Remove the last point placed",
+            disabled: !pathDraft.length,
+            click: () => editDraft(pathDraft.slice(0, -1))
+          }
+        ] : [],
+        {
+          id: "clear-curve",
+          action: true,
+          danger: true,
+          icon: React.createElement(ClearIcon, null),
+          label: "Clear target curve",
+          tip: pathDraft ? "Clear the points drawn so far" : "Clear the target curve",
+          disabled: pathDraft ? !pathDraft.length : !pathTarget || optBusy,
+          click: () => {
+            if (pathDraft) editDraft([]);
+            else {
+              setPathTarget(null);
+              setPathMatch(null);
+            }
+          }
+        }
+      ];
+      return [viewTools, drawTools].filter((g) => g.length).map((g, gi) => React.createElement("div", { key: gi, style: { display: "flex", flexDirection: "column", gap: 5 } }, gi > 0 && React.createElement("div", { "aria-hidden": "true", style: { height: 1, background: T.zoomBorder, margin: "1px 1px" } }), g.map(railButton)));
+    })()), React.createElement("div", { className: "zoombox", style: S.zoomBox }, React.createElement("button", { style: S.zoomBtn, "aria-label": "Zoom in", title: "Zoom in", onClick: () => zoomBtn(1.2) }, "+"), React.createElement("span", { style: S.zoomLbl }, Math.round(view.zoom * 100), "%"), React.createElement("button", { style: S.zoomBtn, "aria-label": "Zoom out", title: "Zoom out", onClick: () => zoomBtn(1 / 1.2) }, "\u2212"), React.createElement("button", { style: S.zoomBtn, "aria-label": "Reset zoom and pan", title: "Reset zoom and pan", onClick: resetView }, "\u27F3"), React.createElement("button", { style: { ...S.zoomBtn, width: "auto", padding: "0 8px", fontSize: 11 }, "aria-label": "Fit mechanism to view", title: "Fit mechanism to view", onClick: resetView }, "Fit")), React.createElement(StatusToast, { T, msg: saveMsg, style: { top: 48, right: 10 } }), React.createElement(CopyrightTag, { T }), mode === "dwell" && !(dwellResult && dwellResult.result.ok) && React.createElement("div", { style: {
       position: "absolute",
       left: 0,
       right: 0,
