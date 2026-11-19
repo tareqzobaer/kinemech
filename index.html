@@ -77,7 +77,7 @@
   "Gear design: external, internal and rack involute meshes, profile shift, undercut, contact ratio and interference checks, and fixed-axis and planetary gear trains",
   "Plots against crank angle or time, CSV export and animated GIF export"
   ],
-  "softwareVersion": "5.7.0",
+  "softwareVersion": "5.8.0",
   "dateModified": "2026-10-21",
   "license": "https://opensource.org/licenses/MIT",
   "isAccessibleForFree": true,
@@ -7105,7 +7105,7 @@
   // ============================================================================
   //  APP VERSION
   // ============================================================================
-  var APP_VERSION = true ? "5.7.0" : "dev";
+  var APP_VERSION = true ? "5.8.0" : "dev";
 
   var dlg = null;
   var dialogState = () => dlg;
@@ -7672,6 +7672,7 @@
       }
     );
   };
+  var LineCheckbox = ({ style, ...props }) => React.createElement("span", { style: { display: "inline-flex", alignItems: "center", height: "1lh", flexShrink: 0 } }, React.createElement("input", { type: "checkbox", ...props, style: { margin: 0, ...style } }));
 
   var AnalyzeIcon = ({ size: size2 = 30 }) => React.createElement(
     "svg",
@@ -8369,16 +8370,7 @@
       color: disabled ? T.textMuted : T.textSub,
       cursor: disabled ? "default" : "pointer",
       ...style
-    } }, React.createElement(
-      "input",
-      {
-        type: "checkbox",
-        checked: !!v,
-        disabled,
-        onChange: (e) => on(e.target.checked),
-        style: { margin: align === "center" ? 0 : "2px 0 0", cursor: "inherit", flexShrink: 0 }
-      }
-    ), React.createElement("span", null, label));
+    } }, React.createElement(LineCheckbox, { checked: !!v, disabled, onChange: (e) => on(e.target.checked), style: { cursor: "inherit" } }), React.createElement("span", null, label));
   };
   var Field = ({ label, v, set }) => {
     const T = useTheme();
@@ -10239,14 +10231,13 @@
         on: setPhase,
         info: React.createElement(React.Fragment, null, "The program angle in contact with the follower at ", zeroAt, ". Changing it turns the cam on its shaft, relative to the link that drives it. At 0, the program's 0\xB0 point is in contact there. A larger angle turns the cam further in its rotation direction", senseWord ? ` (${senseWord} here)` : "", ". The follower moves to stay on the cam.")
       }
-    )), conj ? React.createElement("div", { style: { fontSize: 11, color: T.textSub, marginTop: 7 } }, "Form-closed: cam 2 (", jointNames?.[conj.id] ?? conj.id, ") holds the return and prevents follower jump.") : React.createElement("label", { style: { display: "flex", alignItems: "center", gap: 7, marginTop: 7, fontSize: 11, color: T.textSub, cursor: "pointer" } }, React.createElement(
-      "input",
+    )), conj ? React.createElement("div", { style: { fontSize: 11, color: T.textSub, marginTop: 7 } }, "Form-closed: cam 2 (", jointNames?.[conj.id] ?? conj.id, ") holds the return and prevents follower jump.") : React.createElement("label", { style: { display: "flex", alignItems: "flex-start", gap: 7, marginTop: 7, fontSize: 11, lineHeight: 1.4, color: T.textSub, cursor: "pointer" } }, React.createElement(
+      LineCheckbox,
       {
-        type: "checkbox",
         checked: !!j.grooved,
         onChange: (e) => setJoints((arr) => arr.map((jj) => jj.id === j.id ? { ...jj, grooved: e.target.checked } : jj))
       }
-    ), "Grooved (form-closed): the track can pull the follower back"), summary?.hasProgram ? React.createElement("div", { style: { marginTop: 8, padding: "7px 9px", borderRadius: 4, background: T.rowAlt || T.text + "08", border: `1px solid ${T.rowBorder}` } }, React.createElement("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 } }, React.createElement("span", { style: { fontSize: 11, fontWeight: 600, color: T.text } }, j.program?.label || "Cam program"), React.createElement("span", { style: { font: "700 9.5px ui-monospace,monospace,sans-serif", letterSpacing: 0.4, color: T.textMuted } }, (j.geom?.sense || "ccw").toUpperCase(), " \xB7 ", j.geom?.mounting?.toUpperCase())), React.createElement("div", { style: { fontSize: 11.5, color: T.textMuted, marginTop: 5, lineHeight: 1.65 } }, React.createElement(
+    ), React.createElement("span", null, "Grooved (form-closed): the track can pull the follower back")), summary?.hasProgram ? React.createElement("div", { style: { marginTop: 8, padding: "7px 9px", borderRadius: 4, background: T.rowAlt || T.text + "08", border: `1px solid ${T.rowBorder}` } }, React.createElement("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 } }, React.createElement("span", { style: { fontSize: 11, fontWeight: 600, color: T.text } }, j.program?.label || "Cam program"), React.createElement("span", { style: { font: "700 9.5px ui-monospace,monospace,sans-serif", letterSpacing: 0.4, color: T.textMuted } }, (j.geom?.sense || "ccw").toUpperCase(), " \xB7 ", j.geom?.mounting?.toUpperCase())), React.createElement("div", { style: { fontSize: 11.5, color: T.textMuted, marginTop: 5, lineHeight: 1.65 } }, React.createElement(
       CamStat,
       {
         k: j.program?.output === "rotation" ? "swing" : "lift",
@@ -11491,7 +11482,7 @@
         },
         vibration.busy && React.createElement(ButtonSpinner, null),
         vibration.busy ? "Simulating\u2026" : "Release and simulate"
-      ), React.createElement("div", { style: { fontSize: 10, color: T.textMuted, marginTop: 4, lineHeight: 1.45 } }, "Sets ", React.createElement(HelpMathTerm, null, q, " = ", q, "* + offset"), " and ", React.createElement(HelpMathTerm, null, rot2 ? "\u03C9\u2082" : "v\u2082", " = 0"), " on Drive, then runs Simulate for the shared Drive duration.", v.period && vibration.duration > 0 ? ` ${fmt2(vibration.duration, 2)} s \u2248 ${fmt2(vibration.duration / v.period, 1)} oscillations at the linear period of ${fmt2(v.period, 3)} s.` : ""), a && React.createElement("div", { style: { marginTop: 10 } }, React.createElement("div", { style: { fontSize: 12, fontWeight: 700, color: T.text, marginBottom: 4 } }, "From the run"), React.createElement("div", { style: S.specTable }, !f && React.createElement(KinRow, { k: "period", v: a.period ? `${fmt2(a.period, 4)} s` : "not enough cycles", col }), !f && dT != null && React.createElement(KinRow, { k: "vs linear", v: `${dT >= 0 ? "+" : "\u2212"}${fmt2(Math.abs(dT) * 100, 2)}%`, col }), React.createElement(KinRow, { k: `max |${q} \u2212 ${q}*|`, v: swing(a.swing).slice(1), col, last: true })), React.createElement("div", { style: { fontSize: 10, color: T.textMuted, marginTop: 4, lineHeight: 1.45 } }, f ? "After the transient decays, the run should settle at the steady amplitude above if the linear model holds." : dT == null ? `A period needs two crossings of ${q}* in the same direction, about 1.25 periods${v.period ? ` (${fmt2(1.25 * v.period, 2)} s)` : ""}. Run longer or reduce the damping.` : Math.abs(dT) < 0.01 ? "Within 1% of the linear period: the linear model holds at this amplitude." : `${dT > 0 ? "Longer" : "Shorter"} than the linear period: the amplitude is too large for the linear model.`)), React.createElement("label", { style: { display: "flex", alignItems: "flex-start", gap: 8, marginTop: 10, fontSize: 12, color: T.textSub, lineHeight: 1.4 } }, React.createElement("input", { type: "checkbox", checked: !!vibration.overlay, onChange: (e) => onVibOverlay?.(e.target.checked), style: { marginTop: 2 } }), React.createElement("span", null, "Show the linear prediction on the ", q, " plot (dashed).")), restSection && React.createElement("div", { style: { marginTop: 10 } }, restSection));
+      ), React.createElement("div", { style: { fontSize: 10, color: T.textMuted, marginTop: 4, lineHeight: 1.45 } }, "Sets ", React.createElement(HelpMathTerm, null, q, " = ", q, "* + offset"), " and ", React.createElement(HelpMathTerm, null, rot2 ? "\u03C9\u2082" : "v\u2082", " = 0"), " on Drive, then runs Simulate for the shared Drive duration.", v.period && vibration.duration > 0 ? ` ${fmt2(vibration.duration, 2)} s \u2248 ${fmt2(vibration.duration / v.period, 1)} oscillations at the linear period of ${fmt2(v.period, 3)} s.` : ""), a && React.createElement("div", { style: { marginTop: 10 } }, React.createElement("div", { style: { fontSize: 12, fontWeight: 700, color: T.text, marginBottom: 4 } }, "From the run"), React.createElement("div", { style: S.specTable }, !f && React.createElement(KinRow, { k: "period", v: a.period ? `${fmt2(a.period, 4)} s` : "not enough cycles", col }), !f && dT != null && React.createElement(KinRow, { k: "vs linear", v: `${dT >= 0 ? "+" : "\u2212"}${fmt2(Math.abs(dT) * 100, 2)}%`, col }), React.createElement(KinRow, { k: `max |${q} \u2212 ${q}*|`, v: swing(a.swing).slice(1), col, last: true })), React.createElement("div", { style: { fontSize: 10, color: T.textMuted, marginTop: 4, lineHeight: 1.45 } }, f ? "After the transient decays, the run should settle at the steady amplitude above if the linear model holds." : dT == null ? `A period needs two crossings of ${q}* in the same direction, about 1.25 periods${v.period ? ` (${fmt2(1.25 * v.period, 2)} s)` : ""}. Run longer or reduce the damping.` : Math.abs(dT) < 0.01 ? "Within 1% of the linear period: the linear model holds at this amplitude." : `${dT > 0 ? "Longer" : "Shorter"} than the linear period: the amplitude is too large for the linear model.`)), React.createElement("label", { style: { display: "flex", alignItems: "flex-start", gap: 8, marginTop: 10, fontSize: 12, color: T.textSub, lineHeight: 1.4 } }, React.createElement(LineCheckbox, { checked: !!vibration.overlay, onChange: (e) => onVibOverlay?.(e.target.checked) }), React.createElement("span", null, "Show the linear prediction on the ", q, " plot (dashed).")), restSection && React.createElement("div", { style: { marginTop: 10 } }, restSection));
     })(), activeTab === "balance" && (() => {
       const name = (id) => jointNames?.[id] ?? id;
       const linkName = (id) => `Link ${numbers[id] ?? "?"}`;
@@ -11537,23 +11528,22 @@
           },
           React.createElement("label", { style: {
             display: "flex",
-            alignItems: "center",
+            alignItems: "flex-start",
             gap: 6,
             paddingLeft: 6,
             flex: 1,
             minWidth: 0,
             cursor: row2.hasMass ? "pointer" : "default",
-            font: "700 10.5px ui-monospace,monospace,sans-serif",
+            font: "700 10.5px/1.4 ui-monospace,monospace,sans-serif",
             color: row2.hasMass ? T.counterweightColor : T.textMuted
           } }, React.createElement(
-            "input",
+            LineCheckbox,
             {
-              type: "checkbox",
               checked: row2.on,
               disabled: !row2.hasMass || !!balanceBusy,
               onChange: (e) => onBalanceTarget?.(row2.linkId, { on: e.target.checked })
             }
-          ), linkName(row2.linkId), row2.linkId === crankLink ? " (crank)" : ""),
+          ), React.createElement("span", null, linkName(row2.linkId), row2.linkId === crankLink ? " (crank)" : "")),
           row2.hasMass ? React.createElement("span", { style: { display: "flex", alignItems: "center", gap: 4, flexShrink: 0 } }, React.createElement(
             InlineNum,
             {
@@ -14281,9 +14271,9 @@
     const lift = ys[N] - ys[0];
     const slopes = new Array(N).fill(null);
     const isSpline = (i) => types[i] === SPLINE;
-    const allSpline = types.every((t) => t === SPLINE);
+    const allSpline2 = types.every((t) => t === SPLINE);
     const endSlope = (i) => lawEndRate(types[i], ys[i + 1] - ys[i], ts[i + 1] - ts[i]);
-    if (allSpline && wraps) {
+    if (allSpline2 && wraps) {
       const h = (i) => ts[(i % N + N) % N + 1] - ts[(i % N + N) % N];
       const d = (i) => {
         const k = (i % N + N) % N;
@@ -15717,6 +15707,8 @@
     const iw = Math.max(40, W - ml - mr), ih = H - mt - mb;
     const drag = useRef(null);
     const deletedOnDown = useRef(false);
+    const pendingAdd = useRef(null);
+    const coarse = useMedia("(pointer: coarse)");
     const [, setReleased] = useState(0);
     const { beginGroup, endGroup, hasGroup } = history2;
     const finishDrag = useCallback((redraw = true) => {
@@ -15775,12 +15767,19 @@
     const flushField = () => {
       svgRef.current?.ownerDocument.activeElement?.blur?.();
     };
+    const addAt = (p) => {
+      flushField();
+      addKnot(gridT(Math.max(0, Math.min(xMax, fromX(p.x)))), gridY(fromY(p.y)));
+    };
     const onDown = (e) => {
       if (e.button !== 0 || drag.current) return;
       const p = local(e);
       if (p.y > mt + ih) return;
-      flushField();
-      addKnot(gridT(Math.max(0, Math.min(xMax, fromX(p.x)))), gridY(fromY(p.y)));
+      if (e.pointerType === "touch") {
+        pendingAdd.current = { id: e.pointerId, x: e.clientX, y: e.clientY, p };
+        return;
+      }
+      addAt(p);
     };
     const onKnotDown = (e, i) => {
       if (e.button === 2) {
@@ -15813,6 +15812,11 @@
       moveKnot(drag.current.i, gridT(fromX(p.x)), gridY(fromY(p.y)), true);
     };
     const onUp = (e) => {
+      const tap = pendingAdd.current;
+      if (tap && tap.id === e.pointerId) {
+        pendingAdd.current = null;
+        if (e.type === "pointerup" && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) <= TAP_SLOP) addAt(tap.p);
+      }
       if (drag.current?.pointerId === e.pointerId) finishDrag();
     };
     const onKey = (e) => {
@@ -15842,7 +15846,7 @@
           e.preventDefault();
           deletedOnDown.current = false;
         },
-        style: { display: "block", userSelect: "none", touchAction: "none", outline: "none" },
+        style: { display: "block", userSelect: "none", touchAction: "pan-y", outline: "none" },
         className: "g-svg"
       },
       stopX != null && stopX < xMax && React.createElement("rect", { x: tx(stopX), y: mt, width: tx(xMax) - tx(stopX), height: ih, fill: T.trackDead, opacity: 0.7 }),
@@ -15871,16 +15875,10 @@
       })(),
       React.createElement("path", { d: path, fill: "none", stroke: T.accent, strokeWidth: 2 }),
       prog.knots.map(([t, y], i) => React.createElement(
-        "circle",
+        "g",
         {
           key: knotId(prog.knots[i]),
-          cx: tx(t),
-          cy: ty(y),
-          r: sel.knot === i ? 7 : 5.5,
-          fill: sel.knot === i ? T.accent : T.bg,
-          stroke: T.accent,
-          strokeWidth: 2,
-          style: { cursor: lockFirst && i === 0 ? "default" : i === 0 || i === N ? "ns-resize" : "move" },
+          style: { cursor: lockFirst && i === 0 ? "default" : i === 0 || i === N ? "ns-resize" : "move", touchAction: "none" },
           onPointerDown: (e) => onKnotDown(e, i),
           onContextMenu: (e) => {
             e.preventDefault();
@@ -15893,7 +15891,9 @@
             removeKnot(i);
           }
         },
-        React.createElement("title", null, `Knot ${i + 1}: ${axis.xName} = ${xLabel(t.toFixed(3))}, ${withUnit(y.toFixed(3), axis.yUnit)}${lockFirst && i === 0 ? " (fixed)" : ""}`)
+        React.createElement("title", null, `Knot ${i + 1}: ${axis.xName} = ${xLabel(t.toFixed(3))}, ${withUnit(y.toFixed(3), axis.yUnit)}${lockFirst && i === 0 ? " (fixed)" : ""}`),
+        coarse && React.createElement("circle", { cx: tx(t), cy: ty(y), r: 16, fill: "transparent" }),
+        React.createElement("circle", { cx: tx(t), cy: ty(y), r: sel.knot === i ? 7 : 5.5, fill: sel.knot === i ? T.accent : T.bg, stroke: T.accent, strokeWidth: 2 })
       )),
       prog.knots.slice(0, -1).map(([t0], i) => {
         const t1 = prog.knots[i + 1][0], on = Math.min(sel.interval ?? 0, N - 1) === i;
@@ -18639,7 +18639,7 @@ ${+span.toPrecision(4)}, 0`;
           "aria-hidden": "true",
           style: { position: "absolute", left: -9999, width: 1, height: 1, opacity: 0 }
         }
-      ), getDocument && React.createElement("label", { style: { display: "flex", alignItems: "flex-start", gap: 8, marginTop: 12, fontSize: 12, color: T.text, cursor: "pointer" } }, React.createElement("input", { type: "checkbox", checked: attach, onChange: (e) => setAttachPick(e.target.checked), style: { marginTop: 2 } }), React.createElement("span", null, "Attach this ", noun, doc2 ? "" : " (none open)", docFile?.json?.includes("(image left out)") && React.createElement("span", { style: { display: "block", ...muted } }, "The traced reference image is left out."))), React.createElement("p", { style: { ...muted, margin: "12px 0 0" } }, "Also sent, only when you press ", React.createElement("strong", null, "Send"), ": KineMech ", APP_VERSION, ", ", toolName, ctx ? ` (${ctx})` : "", ", your browser, screen size and language", type === "problem" ? ", and the last page error, if any" : "", "."), React.createElement("details", { style: { marginTop: 8 } }, React.createElement("summary", { style: { cursor: "pointer", fontSize: 11.5, color: T.textSub } }, "Show everything that will be sent"), React.createElement("pre", { style: {
+      ), getDocument && React.createElement("label", { style: { display: "flex", alignItems: "flex-start", gap: 8, marginTop: 12, fontSize: 12, lineHeight: 1.4, color: T.text, cursor: "pointer" } }, React.createElement(LineCheckbox, { checked: attach, onChange: (e) => setAttachPick(e.target.checked) }), React.createElement("span", null, "Attach this ", noun, doc2 ? "" : " (none open)", docFile?.json?.includes("(image left out)") && React.createElement("span", { style: { display: "block", ...muted } }, "The traced reference image is left out."))), React.createElement("p", { style: { ...muted, margin: "12px 0 0" } }, "Also sent, only when you press ", React.createElement("strong", null, "Send"), ": KineMech ", APP_VERSION, ", ", toolName, ctx ? ` (${ctx})` : "", ", your browser, screen size and language", type === "problem" ? ", and the last page error, if any" : "", "."), React.createElement("details", { style: { marginTop: 8 } }, React.createElement("summary", { style: { cursor: "pointer", fontSize: 11.5, color: T.textSub } }, "Show everything that will be sent"), React.createElement("pre", { style: {
         margin: "6px 0 0",
         padding: 8,
         maxHeight: 180,
@@ -21756,14 +21756,28 @@ ${+span.toPrecision(4)}, 0`;
         meta: {
           source: typeof (d.meta && d.meta.source) === "string" ? d.meta.source : "file",
           label: typeof (d.meta && d.meta.label) === "string" ? d.meta.label : "",
-          ...readCtrl(d.meta && d.meta.ctrl)
+          ...readCtrl(d.meta && d.meta.ctrl, d.meta && d.meta.segs)
         }
       };
     } catch {
       return null;
     }
   }
-  function readCtrl(ctrl) {
+  var SEG_TYPES = ["spline", "line", "arc"];
+  var BULGE_MAX = 10;
+  function readSegs(segs, n2) {
+    if (!Array.isArray(segs) || segs.length !== n2) return null;
+    const out = [];
+    for (const s of segs) {
+      if (!s || typeof s !== "object" || !SEG_TYPES.includes(s.type)) return null;
+      const b = s.bulge === void 0 ? null : num5(s.bulge);
+      if (s.bulge !== void 0 && (b === null || b === 0 || Math.abs(b) > BULGE_MAX)) return null;
+      if (s.type === "arc" && b === null) return null;
+      out.push(b === null ? { type: s.type } : { type: s.type, bulge: b });
+    }
+    return out;
+  }
+  function readCtrl(ctrl, segs) {
     if (!Array.isArray(ctrl) || ctrl.length < 2) return {};
     const out = [];
     for (const p of ctrl) {
@@ -21771,7 +21785,9 @@ ${+span.toPrecision(4)}, 0`;
       if (x === null || y === null) return {};
       out.push({ x, y });
     }
-    return { ctrl: out };
+    if (segs === void 0) return { ctrl: out };
+    const s = readSegs(segs, out.length);
+    return s ? { ctrl: out, segs: s } : {};
   }
   var writePathDoc = (doc2) => JSON.stringify(doc2);
   function resamplePath(doc2, n2, opts = {}) {
@@ -22782,6 +22798,7 @@ ${+span.toPrecision(4)}, 0`;
       if (polyMode !== "off") setResultsTab(polyMode === "velocity" ? "vel" : "acc");
     }, [polyMode]);
     const canvasRef = useRef(null);
+    const playBarRef = useRef(null);
     const xformRef = useRef(null);
     const canvasSizeRef = useRef(null);
     const canvasBox = useRef(new WeakMap());
@@ -24922,8 +24939,12 @@ ${+span.toPrecision(4)}, 0`;
     }, [solution, playing, traceJoints, simRun, clockTrace, clockT]);
     useEffect(() => {
       const ro = new ResizeObserver((entries) => {
-        for (const e of entries) canvasBox.current.set(e.target, { W: Math.round(e.contentRect.width), H: Math.round(e.contentRect.height) });
-        setResizeTick((t) => t + 1);
+        for (const e of entries) {
+          const W = Math.round(e.contentRect.width), H = Math.round(e.contentRect.height);
+          const bar = e.target === canvasRef.current ? playBarRef.current : null;
+          canvasBox.current.set(e.target, { W, H, fitH: H + (bar ? bar.offsetHeight : 0) });
+        }
+        ReactDOM.flushSync(() => setResizeTick((t) => t + 1));
       });
       if (canvasRef.current) ro.observe(canvasRef.current);
       if (polyRef.current) ro.observe(polyRef.current);
@@ -26945,7 +26966,7 @@ ${+span.toPrecision(4)}, 0`;
       if (!canvas) return;
       const ctx = canvas.getContext("2d");
       const dpr = window.devicePixelRatio || 1;
-      const { W, H } = cssBox(canvas);
+      const { W, H, fitH = H } = cssBox(canvas);
       const lastSize = canvasSizeRef.current;
       if (!lastSize || lastSize.W !== W || lastSize.H !== H || lastSize.dpr !== dpr) {
         canvas.width = W * dpr;
@@ -26956,7 +26977,7 @@ ${+span.toPrecision(4)}, 0`;
       const CT = img && showImg ? LIGHT : T;
       ctx.fillStyle = CT.canvasBg;
       ctx.fillRect(0, 0, W, H);
-      const baseXf = img ? imageXform(img, W, H, imgOrigin.x, imgOrigin.y) : computeXform(W, H);
+      const baseXf = img ? imageXform(img, W, fitH, imgOrigin.x, imgOrigin.y) : computeXform(W, fitH);
       xformRef.current = baseXf;
       const eff = baseXf.scale * view.zoom;
       const SX = (x) => baseXf.ox + view.panX + x * eff;
@@ -30467,7 +30488,7 @@ ${+span.toPrecision(4)}, 0`;
           setV2(x / (scaleFactor || 1));
           setS2(inputHome);
         }
-      } }), React.createElement("div", { style: { ...S.hint, marginTop: 4, marginBottom: 10 } }, "Starts from ", startAt, ", the pose on the Solve step."), React.createElement(Field, { label: "Duration (s)", v: simSettings.duration, set: (x) => setS({ duration: x }) }), React.createElement(Field, { label: "Step (ms)", v: simSettings.dt * 1e3, set: (x) => setS({ dt: x / 1e3 }) }), React.createElement("label", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, margin: "6px 0" } }, React.createElement("span", { style: { fontSize: 12.5, color: T.textSub } }, "Method"), React.createElement("select", { value: simSettings.method, onChange: (e) => setS({ method: e.target.value }), style: { width: 150 } }, React.createElement("option", { value: "rk4" }, "Fixed step"), React.createElement("option", { value: "dp45" }, "Adaptive"))), simSettings.method === "dp45" && React.createElement(Field, { label: "Tolerance", v: simSettings.tol, set: (x) => setS({ tol: x }) }), React.createElement("div", { style: { ...S.hint, marginTop: 4 } }, simSettings.method === "dp45" ? "Fifth-order adaptive integration estimates error and lands on every output time. The step above sets the maximum step and saved-sample interval." : "Fourth-order steps, shortened at load-table boundaries and when motion needs finer resolution.", joints.some((j) => j.type === "cam") && simSettings.method !== "dp45" ? " Cams solve slowly; the adaptive method is often faster here." : ""), React.createElement("label", { style: { display: "flex", alignItems: "flex-start", gap: 8, marginTop: 10, fontSize: 12, color: T.textSub, lineHeight: 1.4 } }, React.createElement("input", { type: "checkbox", checked: !!simSettings.through, onChange: (e) => setS({ through: e.target.checked }), style: { marginTop: 2 } }), React.createElement("span", null, "Carry on through input limits. At an input dead point, the run follows a link that keeps turning instead of stopping.")), React.createElement(
+      } }), React.createElement("div", { style: { ...S.hint, marginTop: 4, marginBottom: 10 } }, "Starts from ", startAt, ", the pose on the Solve step."), React.createElement(Field, { label: "Duration (s)", v: simSettings.duration, set: (x) => setS({ duration: x }) }), React.createElement(Field, { label: "Step (ms)", v: simSettings.dt * 1e3, set: (x) => setS({ dt: x / 1e3 }) }), React.createElement("label", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, margin: "6px 0" } }, React.createElement("span", { style: { fontSize: 12.5, color: T.textSub } }, "Method"), React.createElement("select", { value: simSettings.method, onChange: (e) => setS({ method: e.target.value }), style: { width: 150 } }, React.createElement("option", { value: "rk4" }, "Fixed step"), React.createElement("option", { value: "dp45" }, "Adaptive"))), simSettings.method === "dp45" && React.createElement(Field, { label: "Tolerance", v: simSettings.tol, set: (x) => setS({ tol: x }) }), React.createElement("div", { style: { ...S.hint, marginTop: 4 } }, simSettings.method === "dp45" ? "Fifth-order adaptive integration estimates error and lands on every output time. The step above sets the maximum step and saved-sample interval." : "Fourth-order steps, shortened at load-table boundaries and when motion needs finer resolution.", joints.some((j) => j.type === "cam") && simSettings.method !== "dp45" ? " Cams solve slowly; the adaptive method is often faster here." : ""), React.createElement("label", { style: { display: "flex", alignItems: "flex-start", gap: 8, marginTop: 10, fontSize: 12, color: T.textSub, lineHeight: 1.4 } }, React.createElement(LineCheckbox, { checked: !!simSettings.through, onChange: (e) => setS({ through: e.target.checked }) }), React.createElement("span", null, "Carry on through input limits. At an input dead point, the run follows a link that keeps turning instead of stopping.")), React.createElement(
         "button",
         {
           className: "btn pri",
@@ -31188,7 +31209,7 @@ ${+span.toPrecision(4)}, 0`;
         }
       }
     )), step3 === "solve" &&
-    React.createElement("div", { className: "tap-row", style: { ...S.controls, flexWrap: "wrap", ...narrow ? { gap: 8, padding: "8px 10px" } : null } }, React.createElement(
+    React.createElement("div", { className: "tap-row", ref: playBarRef, style: { ...S.controls, flexWrap: "wrap", ...narrow ? { gap: 8, padding: "8px 10px" } : null } }, React.createElement(
       "button",
       {
         className: "btn",
@@ -31849,12 +31870,12 @@ ${+span.toPrecision(4)}, 0`;
       const known = { ...g.known };
       delete known[m.id];
       edit({ members: g.members.filter((x) => x.id !== m.id), known });
-    } }, "\xD7")), React.createElement("label", { className: "g-field" }, React.createElement("span", null, "Name"), React.createElement("input", { type: "text", value: m.name || m.id, maxLength: 40, onChange: (e) => member(m.id, { name: e.target.value }) })), m.kind !== "frame" && React.createElement(React.Fragment, null, React.createElement(Select, { label: "Member kind", value: m.kind, values: [["shaft", "Shaft"], ["carrier", "Carrier"]], onChange: (kind) => member(m.id, { kind }) }), React.createElement("label", { className: "g-check" }, React.createElement("input", { type: "checkbox", checked: m.id in g.known, onChange: (e) => {
+    } }, "\xD7")), React.createElement("label", { className: "g-field" }, React.createElement("span", null, "Name"), React.createElement("input", { type: "text", value: m.name || m.id, maxLength: 40, onChange: (e) => member(m.id, { name: e.target.value }) })), m.kind !== "frame" && React.createElement(React.Fragment, null, React.createElement(Select, { label: "Member kind", value: m.kind, values: [["shaft", "Shaft"], ["carrier", "Carrier"]], onChange: (kind) => member(m.id, { kind }) }), React.createElement("label", { className: "g-check" }, React.createElement(LineCheckbox, { checked: m.id in g.known, onChange: (e) => {
       const known = { ...g.known };
       if (e.target.checked) known[m.id] = 0;
       else delete known[m.id];
       patch({ known });
-    } }), "Known speed"), m.id in g.known && React.createElement(Field3, { label: "Speed", unit: "rpm", value: g.known[m.id], onChange: (v) => patch({ known: { ...g.known, [m.id]: v } }) })), m.kind !== "frame" && !result.ok && React.createElement("p", { className: "g-note" }, result.errors.filter((e) => e.includes(m.name || m.id)).join(" ")))), React.createElement("button", { className: "btn", disabled: g.members.length >= 32, onClick: () => edit({ members: [...g.members, { id: idFor(g.members, "m"), kind: "shaft", name: "New shaft" }] }) }, "Add member"), React.createElement("h3", null, "Gears"), g.gears.map((a) => React.createElement("div", { className: "g-stage", key: a.id }, React.createElement("div", { className: "g-stage-head" }, a.id, React.createElement("button", { className: "xbtn", title: `Remove gear ${a.id}`, "aria-label": `Remove gear ${a.id}`, onClick: () => edit({ gears: g.gears.filter((x) => x.id !== a.id) }) }, "\xD7")), React.createElement(Field3, { label: "Teeth", unit: "teeth", value: a.z, min: 6, max: 200, onChange: (z) => gear3(a.id, { z }) }), React.createElement(Select, { label: "Turns with member", value: a.member, values: names2, onChange: (member2) => gear3(a.id, { member: member2 }) }), !g.members.some((m) => m.id === a.member) && React.createElement("p", { className: "g-warning" }, "Choose an existing member."))), React.createElement("button", { className: "btn", disabled: g.gears.length >= 48, onClick: () => edit({ gears: [...g.gears, { id: idFor(g.gears, "g"), z: 20, member: g.members.find((m) => m.kind !== "frame")?.id || "frame" }] }) }, "Add gear"), React.createElement("h3", null, "Meshes"), g.meshes.map((e, i) => React.createElement("div", { className: "g-stage", key: i }, React.createElement("div", { className: "g-stage-head" }, "Mesh ", i + 1, React.createElement("button", { className: "xbtn", title: `Remove mesh ${i + 1}`, "aria-label": `Remove mesh ${i + 1}`, onClick: () => edit({ meshes: g.meshes.filter((_, j) => i !== j) }) }, "\xD7")), React.createElement(Select, { label: "Gear A", value: e.a, values: gears, onChange: (a) => mesh(i, { a }) }), React.createElement(Select, { label: "Gear B", value: e.b, values: gears, onChange: (b) => mesh(i, { b }) }), React.createElement(Select, { label: "Carrier", value: e.carrier, values: names2, onChange: (carrier) => mesh(i, { carrier }) }), React.createElement(Select, { label: "Mesh type", value: e.internal ? "internal" : "external", values: [["external", "External"], ["internal", "Internal"]], onChange: (value) => mesh(i, { internal: value === "internal" }) }), !result.ok && result.errors.filter((x) => x.startsWith(`Mesh ${i + 1}:`)).map((x) => React.createElement("p", { className: "g-warning", key: x }, x)))), React.createElement("button", { className: "btn", disabled: g.meshes.length >= 48, onClick: () => edit({ meshes: [...g.meshes, { a: g.gears[0]?.id, b: g.gears[1]?.id, carrier: "frame", internal: false }] }) }, "Add mesh"), React.createElement("h3", null, "Ideal torque"), React.createElement("label", { className: "g-check" }, React.createElement("input", { type: "checkbox", checked: !!g.torqueEnabled, onChange: (e) => patch({ torqueEnabled: e.target.checked }) }), "Solve external torques"), g.torqueEnabled && React.createElement(React.Fragment, null, React.createElement(Select, { label: "Input", value: g.torqueInput || names2[1]?.[0], values: names2, onChange: (torqueInput) => patch({ torqueInput }) }), React.createElement(Select, { label: "Output", value: g.torqueOutput || names2.at(-1)?.[0], values: names2, onChange: (torqueOutput) => patch({ torqueOutput }) }), React.createElement(Select, { label: "Third external member", value: g.torqueReaction || "frame", values: names2, onChange: (torqueReaction) => patch({ torqueReaction }) }), React.createElement(Field3, { label: "Input torque", unit: "N\xB7m", value: g.torqueValue ?? 10, onChange: (torqueValue) => patch({ torqueValue }) }), React.createElement("p", { className: "g-note" }, "Use the frame for fixed axes. Coaxial sets use the third external shaft or carrier.")));
+    } }), React.createElement("span", null, "Known speed")), m.id in g.known && React.createElement(Field3, { label: "Speed", unit: "rpm", value: g.known[m.id], onChange: (v) => patch({ known: { ...g.known, [m.id]: v } }) })), m.kind !== "frame" && !result.ok && React.createElement("p", { className: "g-note" }, result.errors.filter((e) => e.includes(m.name || m.id)).join(" ")))), React.createElement("button", { className: "btn", disabled: g.members.length >= 32, onClick: () => edit({ members: [...g.members, { id: idFor(g.members, "m"), kind: "shaft", name: "New shaft" }] }) }, "Add member"), React.createElement("h3", null, "Gears"), g.gears.map((a) => React.createElement("div", { className: "g-stage", key: a.id }, React.createElement("div", { className: "g-stage-head" }, a.id, React.createElement("button", { className: "xbtn", title: `Remove gear ${a.id}`, "aria-label": `Remove gear ${a.id}`, onClick: () => edit({ gears: g.gears.filter((x) => x.id !== a.id) }) }, "\xD7")), React.createElement(Field3, { label: "Teeth", unit: "teeth", value: a.z, min: 6, max: 200, onChange: (z) => gear3(a.id, { z }) }), React.createElement(Select, { label: "Turns with member", value: a.member, values: names2, onChange: (member2) => gear3(a.id, { member: member2 }) }), !g.members.some((m) => m.id === a.member) && React.createElement("p", { className: "g-warning" }, "Choose an existing member."))), React.createElement("button", { className: "btn", disabled: g.gears.length >= 48, onClick: () => edit({ gears: [...g.gears, { id: idFor(g.gears, "g"), z: 20, member: g.members.find((m) => m.kind !== "frame")?.id || "frame" }] }) }, "Add gear"), React.createElement("h3", null, "Meshes"), g.meshes.map((e, i) => React.createElement("div", { className: "g-stage", key: i }, React.createElement("div", { className: "g-stage-head" }, "Mesh ", i + 1, React.createElement("button", { className: "xbtn", title: `Remove mesh ${i + 1}`, "aria-label": `Remove mesh ${i + 1}`, onClick: () => edit({ meshes: g.meshes.filter((_, j) => i !== j) }) }, "\xD7")), React.createElement(Select, { label: "Gear A", value: e.a, values: gears, onChange: (a) => mesh(i, { a }) }), React.createElement(Select, { label: "Gear B", value: e.b, values: gears, onChange: (b) => mesh(i, { b }) }), React.createElement(Select, { label: "Carrier", value: e.carrier, values: names2, onChange: (carrier) => mesh(i, { carrier }) }), React.createElement(Select, { label: "Mesh type", value: e.internal ? "internal" : "external", values: [["external", "External"], ["internal", "Internal"]], onChange: (value) => mesh(i, { internal: value === "internal" }) }), !result.ok && result.errors.filter((x) => x.startsWith(`Mesh ${i + 1}:`)).map((x) => React.createElement("p", { className: "g-warning", key: x }, x)))), React.createElement("button", { className: "btn", disabled: g.meshes.length >= 48, onClick: () => edit({ meshes: [...g.meshes, { a: g.gears[0]?.id, b: g.gears[1]?.id, carrier: "frame", internal: false }] }) }, "Add mesh"), React.createElement("h3", null, "Ideal torque"), React.createElement("label", { className: "g-check" }, React.createElement(LineCheckbox, { checked: !!g.torqueEnabled, onChange: (e) => patch({ torqueEnabled: e.target.checked }) }), React.createElement("span", null, "Solve external torques")), g.torqueEnabled && React.createElement(React.Fragment, null, React.createElement(Select, { label: "Input", value: g.torqueInput || names2[1]?.[0], values: names2, onChange: (torqueInput) => patch({ torqueInput }) }), React.createElement(Select, { label: "Output", value: g.torqueOutput || names2.at(-1)?.[0], values: names2, onChange: (torqueOutput) => patch({ torqueOutput }) }), React.createElement(Select, { label: "Third external member", value: g.torqueReaction || "frame", values: names2, onChange: (torqueReaction) => patch({ torqueReaction }) }), React.createElement(Field3, { label: "Input torque", unit: "N\xB7m", value: g.torqueValue ?? 10, onChange: (torqueValue) => patch({ torqueValue }) }), React.createElement("p", { className: "g-note" }, "Use the frame for fixed axes. Coaxial sets use the third external shaft or carrier.")));
   }
   function CustomTables({ result: r, Table: Table2 }) {
     const [row2, setRow] = useState(2);
@@ -32155,7 +32176,7 @@ ${+span.toPrecision(4)}, 0`;
     return React.createElement(React.Fragment, null, React.createElement("h3", null, "Involute mesh"), React.createElement(Select3, { label: "Pair type", value: p.type, options: [["external", "External"], ["internal", "Internal"], ["rack", "Rack and pinion"]], onChange: (type) => patch({ type, ...type === "internal" ? { x1: 0, x2: 0 } : {} }) }), React.createElement(Select3, { label: "Tooth system", value: p.system, options: systems, onChange: (system) => patch({ system, pressure: TOOTH_SYSTEMS[system]?.alpha ?? p.pressure }) }), React.createElement(Field3, { label: "Gear 1 teeth", value: p.z1, min: 6, max: 200, onChange: (z1) => patch({ z1 }) }), p.type !== "rack" && React.createElement(Field3, { label: p.type === "internal" ? "Ring teeth" : "Gear 2 teeth", value: p.z2, min: 6, max: 200, onChange: (z2) => patch({ z2 }) }), React.createElement(Field3, { label: "Module", unit: "mm", value: p.module, min: 0.1, max: 100, step: 0.1, onChange: (module) => patch({ module }) }), p.system === "custom" && React.createElement(Field3, { label: "Pressure angle", unit: "degrees", value: p.pressure, min: 10, max: 35, step: 0.5, onChange: (pressure) => patch({ pressure }) }), React.createElement("fieldset", { disabled: p.type === "internal", className: "g-shifts" }, React.createElement("legend", null, "Profile shift \xB7 dimensionless"), React.createElement(Field3, { label: "Gear 1 shift x\u2081", value: p.x1, step: 0.01, onChange: (x1) => patch({ x1 }) }), p.type !== "rack" && React.createElement(Field3, { label: "Gear 2 shift x\u2082", value: p.x2, step: 0.01, onChange: (x2) => patch({ x2 }) }), React.createElement("button", { className: "btn", onClick: () => {
       const fix = (z, x) => Math.max(x, Math.ceil(minShift({ z, alpha, k }) * 100) / 100);
       patch({ x1: fix(p.z1, p.x1), x2: p.type === "rack" ? 0 : fix(p.z2, p.x2) });
-    } }, "Remove undercut")), p.type === "internal" && React.createElement("p", { className: "g-note" }, "Profile shift for internal pairs is not modeled."), React.createElement(Field3, { label: "Input speed n\u2081", unit: "rpm \xB7 CCW positive", value: p.rpm, min: -1e4, max: 1e4, onChange: (rpm) => patch({ rpm }) }), p.type !== "rack" && React.createElement(React.Fragment, null, React.createElement("h3", null, "Find teeth"), React.createElement("p", { className: "g-note" }, "Find whole tooth counts from center distance, ratio and the module above. Uses standard center distance without profile shift."), React.createElement(Field3, { label: "Center distance a", unit: "mm", value: find.center, step: 0.1, onChange: (center) => setFind({ ...find, center, note: null }) }), React.createElement(Field3, { label: "Ratio z\u2082/z\u2081", value: find.ratio, step: 0.01, onChange: (ratio) => setFind({ ...find, ratio, note: null }) }), React.createElement("button", { className: "btn", onClick: runFind }, "Find teeth"), find.note && React.createElement("p", { className: "g-answer", role: "status" }, find.note)), React.createElement("h3", null, "Load"), React.createElement(Select3, { label: "Known at gear 1", value: power ? "power" : "torque", options: [["torque", "Input torque"], ["power", "Input power"]], onChange: (loadKnown) => patch({ loadKnown }) }), React.createElement(Field3, { label: power ? "Input power" : "Input torque", unit: power ? "kW" : "N\xB7m", value: p.loadValue ?? 0, min: 0, step: 0.1, onChange: (loadValue) => patch({ loadValue }) }), React.createElement("p", { className: "g-note" }, "Ideal and frictionless. Set 0 to omit forces."), React.createElement("h3", null, "Drawing"), [[circles, setCircles, "Construction circles & line of action"], [cut, setCut, "As cut by a rack"], [strings, setStrings, "Involute construction"]].map(([value, set, label]) => React.createElement("label", { className: "g-check", key: label }, React.createElement("input", { type: "checkbox", checked: value, onChange: (e) => set(e.target.checked) }), label)), React.createElement("p", { className: "g-note" }, "External roots follow the rack cutter. Internal roots are schematic. SVG drawings are educational."));
+    } }, "Remove undercut")), p.type === "internal" && React.createElement("p", { className: "g-note" }, "Profile shift for internal pairs is not modeled."), React.createElement(Field3, { label: "Input speed n\u2081", unit: "rpm \xB7 CCW positive", value: p.rpm, min: -1e4, max: 1e4, onChange: (rpm) => patch({ rpm }) }), p.type !== "rack" && React.createElement(React.Fragment, null, React.createElement("h3", null, "Find teeth"), React.createElement("p", { className: "g-note" }, "Find whole tooth counts from center distance, ratio and the module above. Uses standard center distance without profile shift."), React.createElement(Field3, { label: "Center distance a", unit: "mm", value: find.center, step: 0.1, onChange: (center) => setFind({ ...find, center, note: null }) }), React.createElement(Field3, { label: "Ratio z\u2082/z\u2081", value: find.ratio, step: 0.01, onChange: (ratio) => setFind({ ...find, ratio, note: null }) }), React.createElement("button", { className: "btn", onClick: runFind }, "Find teeth"), find.note && React.createElement("p", { className: "g-answer", role: "status" }, find.note)), React.createElement("h3", null, "Load"), React.createElement(Select3, { label: "Known at gear 1", value: power ? "power" : "torque", options: [["torque", "Input torque"], ["power", "Input power"]], onChange: (loadKnown) => patch({ loadKnown }) }), React.createElement(Field3, { label: power ? "Input power" : "Input torque", unit: power ? "kW" : "N\xB7m", value: p.loadValue ?? 0, min: 0, step: 0.1, onChange: (loadValue) => patch({ loadValue }) }), React.createElement("p", { className: "g-note" }, "Ideal and frictionless. Set 0 to omit forces."), React.createElement("h3", null, "Drawing"), [[circles, setCircles, "Construction circles & line of action"], [cut, setCut, "As cut by a rack"], [strings, setStrings, "Involute construction"]].map(([value, set, label]) => React.createElement("label", { className: "g-check", key: label }, React.createElement(LineCheckbox, { checked: value, onChange: (e) => set(e.target.checked) }), React.createElement("span", null, label))), React.createElement("p", { className: "g-note" }, "External roots follow the rack cutter. Internal roots are schematic. SVG drawings are educational."));
   }
   function LinePoints({ points, t, m }) {
     const upp = useUnitsPerPixel(m * 0.12);
@@ -32621,7 +32642,7 @@ ${+span.toPrecision(4)}, 0`;
 .gears-app{height:100vh;display:flex;flex-direction:column;overflow:hidden;background:var(--paper);color:var(--ink);font:13px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace,sans-serif;color-scheme:light}.gears-app[data-dark=true]{color-scheme:dark}.gears-app *{box-sizing:border-box}.gears-app input{caret-color:var(--green)}.gears-app ::selection{background:var(--green);color:var(--paper)}
 .g-header{display:flex;justify-content:space-between;align-items:center;padding:12px 18px;border-bottom:1px solid var(--rule);background:var(--panel);gap:14px;flex-shrink:0;line-height:normal}.gears-app .g-back{display:flex;align-items:center;gap:6px;padding:7px 9px;flex-shrink:0}.g-back span{font-size:11.5px}.g-brand{display:flex;align-items:center;gap:10px;flex:0 0 auto}.g-home{display:flex;border:0;background:none;padding:0;cursor:pointer}.g-wordmark{margin:0;font-size:15px;font-weight:700;letter-spacing:2px;color:var(--green);white-space:nowrap}.g-subtitle{font-size:11px;color:var(--sub);margin-top:3px;letter-spacing:.4px}.g-nav{display:flex;gap:6px;align-items:center;min-width:0;margin-left:auto}.g-nav .btn{font-size:11px;padding:6px 10px;white-space:nowrap}.g-tools{display:flex;gap:6px;align-items:center;flex:0 0 auto}.g-tools-divider{width:1px;height:22px;background:var(--rule)}.g-more{position:relative}.g-more>.btn{padding:7px 9px}.g-menu{position:absolute;top:calc(100% + 6px);right:0;z-index:60;display:flex;flex-direction:column;gap:4px;padding:6px;min-width:190px;max-width:calc(100vw - 20px);max-height:calc(100vh - 100px);overflow:auto;background:var(--panel);border:1px solid var(--soft);border-radius:4px;box-shadow:0 8px 24px rgba(0,0,0,.25)}.g-menu .btn{width:100%}.g-menu-separator{height:1px;background:var(--soft);margin:5px 0}.g-menu-label{font-size:10px;letter-spacing:.4px;color:var(--muted);padding:0 4px 2px}.g-menu select{width:100%;font-size:11px}
 .g-layout{flex:1;min-height:0;display:grid;position:relative;grid-template-rows:minmax(0,1fr)}.g-sidebar,.g-result-panel{min-height:0;min-width:0;overflow-x:hidden;overflow-y:auto;background:var(--panel);position:relative}.g-sidebar{grid-column:1;border-right:1px solid var(--rule)}.g-result-panel{grid-column:3;border-left:1px solid var(--rule)}.g-panel-heading{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;gap:6px;min-height:27px}.g-panel-heading h2{font-size:13px;letter-spacing:.5px;font-weight:700;margin:0}.g-result-panel .g-panel-heading>span{font-size:10px;letter-spacing:1.2px;font-weight:700;color:var(--muted);text-transform:uppercase}.gears-app .g-panel-toggle{padding:4px 6px;line-height:0;flex-shrink:0;position:absolute;top:-4px;right:-4px}.g-panel-anchor{position:sticky;top:0;z-index:3;height:0}.g-sidebar[data-open=false] .g-panel-anchor,.g-result-panel[data-open=false] .g-panel-anchor{margin:0 -4px}.g-sidebar[data-open=false] .g-panel-toggle,.g-result-panel[data-open=false] .g-panel-toggle{top:0;right:auto;left:50%;transform:translateX(-50%);width:max-content}.g-sidebar[data-open=false] .g-panel-heading,.g-result-panel[data-open=false] .g-panel-heading{justify-content:center;margin-bottom:6px}.g-sidebar p{font-size:11.5px;color:var(--sub);margin:0 0 12px}.g-sidebar .g-intro{font-size:13px}.g-sidebar h3,.g-section-title{font-size:11px;font-weight:700;letter-spacing:1.6px;text-transform:uppercase;color:var(--green);padding:0 2px 7px;margin:18px 0 8px;border-bottom:2px solid var(--green)}
-.g-field{display:block;margin-bottom:9px}.g-field>span{display:block;font-size:10.5px;font-weight:700;letter-spacing:.4px;color:var(--muted);margin-bottom:3px}.g-field input,.g-field select{width:100%;box-sizing:border-box}.g-inline{display:flex;gap:6px;margin:10px 0}.g-sidebar .btn+p{margin-top:8px}.g-inline .btn{flex:1;font-size:11px;padding:5px 8px}.g-check{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--sub);padding:3px 0}.g-check input{margin:0;cursor:pointer}.g-note{font-size:11.5px!important;color:var(--muted)!important}.g-stage{border:1px solid var(--row-border);border-radius:4px;padding:8px;margin:8px 0;background:var(--row)}.g-stage-head{display:flex;justify-content:space-between;align-items:center;font-size:11px;color:var(--sub);margin-bottom:8px}.gears-app .xbtn{border:none;background:var(--row-border);color:var(--sub)}.g-example{width:100%;font-size:11px;margin:4px 0}.g-sidebar details{font-size:11px;margin-top:12px}.g-sidebar summary{cursor:pointer;color:var(--sub)}
+.g-field{display:block;margin-bottom:9px}.g-field>span{display:block;font-size:10.5px;font-weight:700;letter-spacing:.4px;color:var(--muted);margin-bottom:3px}.g-field input,.g-field select{width:100%;box-sizing:border-box}.g-inline{display:flex;gap:6px;margin:10px 0}.g-sidebar .btn+p{margin-top:8px}.g-inline .btn{flex:1;font-size:11px;padding:5px 8px}.g-check{display:flex;align-items:flex-start;gap:8px;font-size:12px;line-height:1.4;color:var(--sub);padding:3px 0}.g-check input{margin:0;cursor:pointer}.g-note{font-size:11.5px!important;color:var(--muted)!important}.g-stage{border:1px solid var(--row-border);border-radius:4px;padding:8px;margin:8px 0;background:var(--row)}.g-stage-head{display:flex;justify-content:space-between;align-items:center;font-size:11px;color:var(--sub);margin-bottom:8px}.gears-app .xbtn{border:none;background:var(--row-border);color:var(--sub)}.g-example{width:100%;font-size:11px;margin:4px 0}.g-sidebar details{font-size:11px;margin-top:12px}.g-sidebar summary{cursor:pointer;color:var(--sub)}
 /* .g-svg below is not selectable: drag-panning selected its labels (painted as a green ::selection box), and with caret browsing on, a click put a caret in them that scales with the zoom into a large dark block */
 .g-workspace{grid-column:2;display:flex;flex-direction:column;min-height:0;min-width:0;overflow:hidden;background:var(--canvas);position:relative}.g-workarea{flex:1;display:flex;flex-direction:column;min-height:0;min-width:0;overflow:hidden;position:relative}.g-drawing{position:relative;flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden;background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:24px 24px}.g-svg{display:block;width:100%;flex:1;min-height:0;overflow:hidden;-webkit-user-select:none;user-select:none}.g-svg text{font-family:ui-monospace,monospace,sans-serif;fill:var(--sub)}.g-canvas-tag{position:absolute;top:10px;left:12px;max-width:calc(100% - 24px);font-size:11px;font-weight:600;letter-spacing:.5px;color:var(--sub);background:var(--panel);padding:3px 8px;border-radius:4px;pointer-events:none}.g-canvas-space{height:36px;flex-shrink:0}.g-view-options{display:flex;justify-content:flex-end;align-items:center;gap:7px;padding:8px 12px;flex-shrink:0;font-size:10.5px;color:var(--sub)}.g-view-options label{display:flex;align-items:center;gap:7px;min-width:0}.g-view-options select{font-size:11px;padding:4px 6px;max-width:100%;width:auto}.g-legend{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;padding:7px 12px 12px;flex-shrink:0;color:var(--sub);font-size:10px}.g-legend span{display:flex;align-items:center;gap:6px}.g-swatch{width:14px;height:0;border-top:2px solid var(--green)}.g-swatch.dashed{border-top-style:dashed}.g-method-dock{flex:0 0 auto;max-height:40%;overflow:auto;border-top:1px solid var(--rule);background:var(--panel);padding:8px 12px 12px}.g-method-dock .g-section-title{margin:0 0 6px;font-size:10px;letter-spacing:1.2px}.g-method-dock .g-table{font-size:11px}.g-method-dock .g-table th,.g-method-dock .g-table td{padding:5px 7px}
 .g-results{font-size:11.5px}.g-summary{border:1px solid var(--soft);border-radius:4px;overflow:hidden}.g-metric{display:flex;align-items:baseline;justify-content:space-between;gap:5px;padding:7px 8px;border-bottom:1px solid var(--soft);background:var(--paper)}.g-metric:last-child{border-bottom:0}.g-metric>span{font-size:10.5px;color:var(--sub);flex:1;min-width:0}.g-metric strong{font-size:12px;color:var(--result);font-weight:600;font-variant-numeric:tabular-nums;text-align:right}.g-metric small{font-size:10px;color:var(--muted)}.g-columns{display:block}.g-results h2{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:1.2px;color:var(--green);margin:18px 0 8px;padding:0 2px 7px;border-bottom:2px solid var(--green)}.g-results p{font-size:11.5px;color:var(--muted);line-height:1.45;margin:8px 0}.g-table-wrap{overflow:auto;border:1px solid var(--soft);border-radius:4px}.g-table{width:100%;border-collapse:collapse;font-size:10.5px;font-variant-numeric:tabular-nums}.g-table th,.g-table td{padding:5px 6px;border-bottom:1px solid var(--soft);text-align:right;white-space:nowrap}.g-table thead th{font-size:9px;letter-spacing:.4px;font-weight:700;text-transform:uppercase;color:var(--muted);background:var(--row)}.g-table tbody th{font-size:10.5px;font-weight:400;color:var(--sub);text-align:left;white-space:normal;min-width:78px}.g-table thead th:first-child{text-align:left}.g-table tr:last-child>*{border-bottom:0}.g-table tr.total>*{font-weight:700;color:var(--result)}.g-table tr.active-row>*{background:var(--row);font-weight:700}.g-equation{padding:8px 10px;background:var(--row);border:1px solid var(--soft);border-radius:4px;margin:10px 0;font-size:11.5px;font-weight:400;line-height:1.45;color:var(--muted);overflow-x:auto;font-variant-numeric:tabular-nums}.g-eq-gap{height:6px}.g-math{white-space:nowrap;text-transform:none}.g-warning{color:var(--warn)!important;background:var(--row);padding:8px 10px;border:1px solid var(--soft);border-radius:4px;font-size:11px!important}.g-results details{font-size:11px;margin:12px 0}.g-results summary{cursor:pointer;color:var(--blue)}.g-results ol{padding-left:17px;color:var(--sub)}.g-results li{margin:6px 0}.g-error{margin:auto;padding:20px;max-width:500px;color:var(--warn)}.g-error h2{font-size:13px}.g-error p{font-size:11.5px}
@@ -36586,7 +36607,7 @@ ${+span.toPrecision(4)}, 0`;
       transition: "left .15s, background .15s"
     } }, dark ? React.createElement(MoonIcon2, null) : React.createElement(SunIcon2, null))
   );
-  var Check2 = ({ label, v, on, T, swatch }) => React.createElement("label", { style: { display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: T.textSub, padding: "2.5px 0", cursor: "pointer" } }, React.createElement("input", { type: "checkbox", checked: v, onChange: (e) => on(e.target.checked), style: { margin: 0, cursor: "pointer" } }), swatch && React.createElement("span", { style: { width: 14, height: 4, borderRadius: 4, background: swatch, flexShrink: 0 } }), label);
+  var Check2 = ({ label, v, on, T, swatch }) => React.createElement("label", { style: { display: "flex", alignItems: "flex-start", gap: 8, fontSize: 12, lineHeight: 1.4, color: T.textSub, padding: "2.5px 0", cursor: "pointer" } }, React.createElement(LineCheckbox, { checked: v, onChange: (e) => on(e.target.checked), style: { cursor: "pointer" } }), swatch && React.createElement("span", { style: { display: "inline-flex", alignItems: "center", height: "1lh", flexShrink: 0 } }, React.createElement("span", { style: { width: 14, height: 4, borderRadius: 4, background: swatch } })), React.createElement("span", null, label));
   var fmt4 = (v) => v != null && isFinite(v) ? String(Number(v.toPrecision(4))) : "\u2014";
   var niceUp = (x) => {
     const p = Math.pow(10, Math.floor(Math.log10(x)) - 1);
@@ -36882,7 +36903,7 @@ ${+span.toPrecision(4)}, 0`;
     const [output, setOutput] = useState("translation");
     const [closed, setClosed] = useState(false);
     const [unit3, setUnit] = useState(defaultUnit || "mm");
-    return React.createElement(Shell, { onClose, T, label: "Import CSV" }, React.createElement("div", { style: { font: "800 16px ui-monospace,monospace,sans-serif", color: T.text, letterSpacing: 0.6, marginBottom: 2 } }, "Import CSV"), React.createElement("div", { style: { fontSize: 11, color: T.textMuted, marginBottom: 14, overflowWrap: "anywhere" } }, filename), React.createElement("p", { style: { fontSize: 12, color: T.textSub, lineHeight: 1.5, margin: "0 0 14px" } }, "Use ", React.createElement("b", { style: { color: T.text } }, "theta,s[,v,a,j]"), " rows, with an optional header. Define the columns' meaning here because CSV does not supply it; the filename supplies the label."), React.createElement(Seg, { T, label: "What s means", v: output, on: setOutput, opts: [["translation", "A length"], ["rotation", "An angle"]] }), output === "translation" && React.createElement(Txt, { T, label: "Length unit", v: unit3, on: setUnit }), React.createElement("label", { style: { display: "flex", alignItems: "flex-start", gap: 8, margin: "12px 0 16px", cursor: "pointer" } }, React.createElement("input", { type: "checkbox", checked: closed, onChange: (e) => setClosed(e.target.checked), style: { marginTop: 3, cursor: "pointer" } }), React.createElement("span", { style: { fontSize: 12, color: T.textSub, lineHeight: 1.45 } }, "Confirm one full periodic cycle, returning to the starting follower value at 360\xB0; a truncated Fourier fit requires this.")), React.createElement(
+    return React.createElement(Shell, { onClose, T, label: "Import CSV" }, React.createElement("div", { style: { font: "800 16px ui-monospace,monospace,sans-serif", color: T.text, letterSpacing: 0.6, marginBottom: 2 } }, "Import CSV"), React.createElement("div", { style: { fontSize: 11, color: T.textMuted, marginBottom: 14, overflowWrap: "anywhere" } }, filename), React.createElement("p", { style: { fontSize: 12, color: T.textSub, lineHeight: 1.5, margin: "0 0 14px" } }, "Use ", React.createElement("b", { style: { color: T.text } }, "theta,s[,v,a,j]"), " rows, with an optional header. Define the columns' meaning here because CSV does not supply it; the filename supplies the label."), React.createElement(Seg, { T, label: "What s means", v: output, on: setOutput, opts: [["translation", "A length"], ["rotation", "An angle"]] }), output === "translation" && React.createElement(Txt, { T, label: "Length unit", v: unit3, on: setUnit }), React.createElement("label", { style: { display: "flex", alignItems: "flex-start", gap: 8, margin: "12px 0 16px", fontSize: 12, lineHeight: 1.45, cursor: "pointer" } }, React.createElement(LineCheckbox, { checked: closed, onChange: (e) => setClosed(e.target.checked), style: { cursor: "pointer" } }), React.createElement("span", { style: { color: T.textSub } }, "Confirm one full periodic cycle, returning to the starting follower value at 360\xB0; a truncated Fourier fit requires this.")), React.createElement(
       "button",
       {
         className: "btn pri",
@@ -41913,6 +41934,159 @@ ${+span.toPrecision(4)}, 0`;
   }
 
   // ============================================================================
+  //  A DRAWN TARGET CURVE: POINTS JOINED BY SPLINE, LINE AND ARC SEGMENTS
+  // ============================================================================
+  var BULGE_MIN = 1e-3;
+  var SPLINE_SAMPLES = 64;
+  var ARC_STEP = Math.PI / 90;
+  var clampBulge = (b) => (Math.sign(b) || 1) * Math.min(BULGE_MAX, Math.max(BULGE_MIN, Math.abs(b)));
+  function segsFor(segs, n2) {
+    return Array.from({ length: n2 }, (_, i) => {
+      const s = segs && segs[i];
+      return s && SEG_TYPES.includes(s.type) ? s : { type: "spline" };
+    });
+  }
+  var allSpline = (segs) => !segs || segs.every((s) => !s || s.type === "spline");
+  var segCount = (n2, closed) => n2 < 2 ? 0 : closed ? n2 : n2 - 1;
+  var segEnds = (ctrl, i) => [ctrl[i], ctrl[(i + 1) % ctrl.length]];
+  function arcOf(a, b, bulge) {
+    const dx = b.x - a.x, dy = b.y - a.y, c = Math.hypot(dx, dy);
+    if (!(c > 0)) return null;
+    const k = clampBulge(bulge);
+    const nx = -dy / c, ny = dx / c;
+    const s = k * c / 2;
+    const R = c * (1 + k * k) / (4 * Math.abs(k));
+    const M = { x: (a.x + b.x) / 2 + nx * s, y: (a.y + b.y) / 2 + ny * s };
+    const C = { x: M.x - nx * Math.sign(k) * R, y: M.y - ny * Math.sign(k) * R };
+    return { C, R, M, c, a0: Math.atan2(a.y - C.y, a.x - C.x), sweep: -4 * Math.atan(k) };
+  }
+  var arcPoint = (arc, u) => {
+    const t = arc.a0 + u * arc.sweep;
+    return { x: arc.C.x + arc.R * Math.cos(t), y: arc.C.y + arc.R * Math.sin(t) };
+  };
+  var arcTangent = (arc, u) => {
+    const t = arc.a0 + u * arc.sweep, sg = Math.sign(arc.sweep);
+    return { x: -Math.sin(t) * sg, y: Math.cos(t) * sg };
+  };
+  var arcRadius = (a, b, bulge) => arcOf(a, b, bulge)?.R ?? 0;
+  function bulgeAt(a, b, p) {
+    const dx = b.x - a.x, dy = b.y - a.y, c = Math.hypot(dx, dy);
+    if (!(c > 0)) return BULGE_MIN;
+    const s = (p.x - (a.x + b.x) / 2) * (-dy / c) + (p.y - (a.y + b.y) / 2) * (dx / c);
+    return clampBulge(2 * s / c || BULGE_MIN);
+  }
+  function bulgeForRadius(a, b, R, like) {
+    const c = Math.hypot(b.x - a.x, b.y - a.y);
+    if (!(c > 0) || !(R > 0)) return like;
+    const half = Math.asin(Math.min(1, c / (2 * R)));
+    const theta = Math.abs(like) > 1 ? 2 * Math.PI - 2 * half : 2 * half;
+    return clampBulge((Math.sign(like) || 1) * Math.tan(theta / 4));
+  }
+  function lineDir(a, b) {
+    const dx = b.x - a.x, dy = b.y - a.y, c = Math.hypot(dx, dy);
+    return c > 0 ? { x: dx / c, y: dy / c } : null;
+  }
+  function ownTangent(seg, a, b, atEnd) {
+    if (seg.type === "line") return lineDir(a, b);
+    if (seg.type === "arc") {
+      const arc = arcOf(a, b, seg.bulge ?? 0.5);
+      return arc ? arcTangent(arc, atEnd ? 1 : 0) : null;
+    }
+    return null;
+  }
+  function newArcBulge(ctrl, segs, i, closed) {
+    const n2 = ctrl.length, h = i - 1;
+    if (h < 0 && !closed) return 0.5;
+    const ph = (h + n2) % n2, prev = segs[ph];
+    const t = prev && ownTangent(prev, ctrl[ph], ctrl[i], true);
+    const d = lineDir(ctrl[i], ctrl[(i + 1) % n2]);
+    if (!t || !d) return 0.5;
+    const alpha = Math.atan2(t.x * d.y - t.y * d.x, t.x * d.x + t.y * d.y);
+    return clampBulge(-Math.tan(alpha / 2));
+  }
+  function withSegType(ctrl, segs, i, type, closed) {
+    const S = segsFor(segs, ctrl.length).map((s) => ({ ...s }));
+    if (S[i].type === type) return S;
+    S[i] = type === "arc" ? { type, bulge: S[i].bulge ?? newArcBulge(ctrl, S, i, closed) } : S[i].bulge != null ? { type, bulge: S[i].bulge } : { type };
+    return S;
+  }
+  function crTangents(p0, p1, p2, p3) {
+    const k = (p, q2) => Math.sqrt(Math.hypot(q2.x - p.x, q2.y - p.y));
+    const t0 = 0, t1 = t0 + k(p0, p1) || t0 + 1e-6, t2 = t1 + k(p1, p2) || t1 + 1e-6, t3 = t2 + k(p2, p3) || t2 + 1e-6;
+    const q = (p, r, den) => den ? { x: (r.x - p.x) / den, y: (r.y - p.y) / den } : { x: 0, y: 0 };
+    const d = t2 - t1;
+    const a = q(p0, p1, t1 - t0), b = q(p0, p2, t2 - t0), c = q(p1, p2, t2 - t1);
+    const e = q(p1, p3, t3 - t1), f = q(p2, p3, t3 - t2);
+    return {
+      m1: { x: d * (a.x - b.x + c.x), y: d * (a.y - b.y + c.y) },
+      m2: { x: d * (c.x - e.x + f.x), y: d * (c.y - e.y + f.y) }
+    };
+  }
+  function hermite(p1, m1, p2, m2, u) {
+    const u2 = u * u, u3 = u2 * u;
+    const h00 = 2 * u3 - 3 * u2 + 1, h10 = u3 - 2 * u2 + u, h01 = 3 * u2 - 2 * u3, h11 = u3 - u2;
+    return { x: h00 * p1.x + h10 * m1.x + h01 * p2.x + h11 * m2.x, y: h00 * p1.y + h10 * m1.y + h01 * p2.y + h11 * m2.y };
+  }
+  function curvePieces(ctrl, segs, closed) {
+    const n2 = ctrl.length, m = segCount(n2, closed);
+    const S = segsFor(segs, n2);
+    const at = (i) => ctrl[closed ? (i % n2 + n2) % n2 : Math.min(n2 - 1, Math.max(0, i))];
+    const segAt = (i) => closed ? S[(i % n2 + n2) % n2] : i >= 0 && i < m ? S[i] : null;
+    const pieces = [];
+    for (let i = 0; i < m; i++) {
+      const s = S[i], a = at(i), b = at(i + 1);
+      if (s.type === "line") {
+        pieces.push([{ x: a.x, y: a.y }, { x: b.x, y: b.y }]);
+        continue;
+      }
+      if (s.type === "arc") {
+        const arc = arcOf(a, b, s.bulge ?? 0.5);
+        if (!arc) {
+          pieces.push([{ x: a.x, y: a.y }, { x: b.x, y: b.y }]);
+          continue;
+        }
+        const k = Math.max(8, Math.ceil(Math.abs(arc.sweep) / ARC_STEP));
+        const pts2 = [{ x: a.x, y: a.y }];
+        for (let j = 1; j < k; j++) pts2.push(arcPoint(arc, j / k));
+        pts2.push({ x: b.x, y: b.y });
+        pieces.push(pts2);
+        continue;
+      }
+      let { m1, m2 } = crTangents(at(i - 1), a, b, at(i + 2));
+      const len = Math.hypot(b.x - a.x, b.y - a.y);
+      const prev = segAt(i - 1), next = segAt(i + 1);
+      const tIn = prev && ownTangent(prev, at(i - 1), a, true);
+      if (tIn) m1 = { x: tIn.x * len, y: tIn.y * len };
+      const tOut = next && ownTangent(next, b, at(i + 2), false);
+      if (tOut) m2 = { x: tOut.x * len, y: tOut.y * len };
+      const pts = [{ x: a.x, y: a.y }];
+      for (let j = 1; j < SPLINE_SAMPLES; j++) pts.push(hermite(a, m1, b, m2, j / SPLINE_SAMPLES));
+      pts.push({ x: b.x, y: b.y });
+      pieces.push(pts);
+    }
+    return pieces;
+  }
+  function curveSamples(ctrl, segs, closed) {
+    const n2 = ctrl.length;
+    if (n2 < 2) return ctrl.map((p) => ({ x: p.x, y: p.y }));
+    if (allSpline(segs)) return splineSamples(ctrl, closed, SPLINE_SAMPLES * segCount(n2, closed)).map((p) => ({ x: p.x, y: p.y }));
+    const out = [];
+    for (const piece of curvePieces(ctrl, segs, closed)) out.push(...out.length ? piece.slice(1) : piece);
+    if (closed) out.pop();
+    return out;
+  }
+  function drawnTargetDoc(ctrl, segs, closed) {
+    if (!ctrl || ctrl.length < 2) return null;
+    const S = segsFor(segs, ctrl.length);
+    const spline = allSpline(S);
+    const dense = spline ? resamplePath(makePathDoc(ctrl, { closed }), 200, { spline: true }) : resamplePath(makePathDoc(curveSamples(ctrl, S, closed), { closed }), 200);
+    if (!dense) return null;
+    const meta = { source: "draw", label: spline ? "Hand-drawn spline" : "Hand-drawn curve", ctrl: ctrl.map((p) => ({ x: p.x, y: p.y })) };
+    if (!spline || S.some((s) => s.bulge != null)) meta.segs = S.map((s) => s.bulge != null ? { type: s.type, bulge: s.bulge } : { type: s.type });
+    return { ...dense, meta };
+  }
+
+  // ============================================================================
   //  PATH GENERATION EXAMPLES
   // ============================================================================
   var EXAMPLE_ANALYZER_TRACE = {
@@ -42436,7 +42610,10 @@ ${+span.toPrecision(4)}, 0`;
   var ConstructionIcon = () => React.createElement("svg", { width: "14", height: "14", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2.2", strokeLinecap: "round", strokeLinejoin: "round" }, React.createElement("path", { d: "M12 3v2.2" }), React.createElement("path", { d: "M12 5.2 5 20M12 5.2l7 14.8" }), React.createElement("path", { d: "M5 20h14" }));
   var GridIcon = () => React.createElement("svg", { width: "14", height: "14", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2.2", strokeLinecap: "round", strokeLinejoin: "round" }, React.createElement("rect", { x: "3", y: "3", width: "18", height: "18", rx: "1.5" }), React.createElement("path", { d: "M3 9h18M3 15h18M9 3v18M15 3v18" }));
   var ValuesIcon = () => React.createElement("svg", { width: "14", height: "14", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2.2", strokeLinecap: "round", strokeLinejoin: "round" }, React.createElement("path", { d: "M8 4H5v16h3M16 4h3v16h-3" }), React.createElement("path", { d: "M9.5 9l5 6M14.5 9l-5 6" }));
-  var DrawIcon = () => React.createElement("svg", { width: "14", height: "14", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2.2", strokeLinecap: "round", strokeLinejoin: "round" }, React.createElement("path", { d: "M4 18c3-8 6-12 9-12s3 9 7 9" }), React.createElement("circle", { cx: "4", cy: "18", r: "1.6", fill: "currentColor", stroke: "none" }), React.createElement("circle", { cx: "13", cy: "6", r: "1.6", fill: "currentColor", stroke: "none" }), React.createElement("circle", { cx: "20", cy: "15", r: "1.6", fill: "currentColor", stroke: "none" }));
+  var DrawIcon = () => React.createElement("svg", { width: "14", height: "14", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2.2", strokeLinecap: "round", strokeLinejoin: "round" }, React.createElement("path", { d: "M5 3l11 7.5-4.8 1.2-2.4 4.8z" }), React.createElement("circle", { cx: "18", cy: "18", r: "2.2", fill: "currentColor", stroke: "none" }));
+  var SplineSegIcon = () => React.createElement("svg", { width: "14", height: "14", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2.2", strokeLinecap: "round", strokeLinejoin: "round" }, React.createElement("path", { d: "M4 18c2-9 6-11 8-6s6 3 8-6" }), React.createElement("circle", { cx: "4", cy: "18", r: "1.6", fill: "currentColor", stroke: "none" }), React.createElement("circle", { cx: "20", cy: "6", r: "1.6", fill: "currentColor", stroke: "none" }));
+  var LineSegIcon = () => React.createElement("svg", { width: "14", height: "14", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2.2", strokeLinecap: "round", strokeLinejoin: "round" }, React.createElement("path", { d: "M4 18 20 6" }), React.createElement("circle", { cx: "4", cy: "18", r: "1.6", fill: "currentColor", stroke: "none" }), React.createElement("circle", { cx: "20", cy: "6", r: "1.6", fill: "currentColor", stroke: "none" }));
+  var ArcSegIcon = () => React.createElement("svg", { width: "14", height: "14", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "2.2", strokeLinecap: "round", strokeLinejoin: "round" }, React.createElement("path", { d: "M4 17a8 8 0 0 1 16 0" }), React.createElement("circle", { cx: "4", cy: "17", r: "1.6", fill: "currentColor", stroke: "none" }), React.createElement("circle", { cx: "20", cy: "17", r: "1.6", fill: "currentColor", stroke: "none" }));
   var MoreIcon3 = () => React.createElement("svg", { width: "15", height: "15", viewBox: "0 0 24 24", fill: "none" }, React.createElement("circle", { cx: "5", cy: "12", r: "1.7", fill: "currentColor", stroke: "none" }), React.createElement("circle", { cx: "12", cy: "12", r: "1.7", fill: "currentColor", stroke: "none" }), React.createElement("circle", { cx: "19", cy: "12", r: "1.7", fill: "currentColor", stroke: "none" }));
   var panelCommon3 = { fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round" };
   var PanelLeftCloseIcon3 = ({ size: size2 = 17 }) => React.createElement("svg", { width: size2, height: size2, viewBox: "0 0 24 24", "aria-hidden": "true", ...panelCommon3 }, React.createElement("rect", { x: "3", y: "5", width: "18", height: "14", rx: "2" }), React.createElement("rect", { x: "4", y: "6", width: "4", height: "12", rx: "1", fill: "currentColor", stroke: "none" }), React.createElement("path", { d: "M17 9.5 13.5 12l3.5 2.5" }));
@@ -42746,16 +42923,7 @@ ${+span.toPrecision(4)}, 0`;
     color: disabled ? T.textMuted : T.textSub,
     cursor: disabled ? "default" : "pointer",
     ...style
-  } }, React.createElement(
-    "input",
-    {
-      type: "checkbox",
-      checked: !!v,
-      disabled,
-      onChange: (e) => on(e.target.checked),
-      style: { margin: "2px 0 0", cursor: "inherit", flexShrink: 0 }
-    }
-  ), React.createElement("span", null, label));
+  } }, React.createElement(LineCheckbox, { checked: !!v, disabled, onChange: (e) => on(e.target.checked), style: { cursor: "inherit" } }), React.createElement("span", null, label));
   var LblNum2 = ({ label, name, v, on, T, step: step3 = "any" }) => {
     const num7 = useNumRaw(v, on);
     return React.createElement("label", { style: { display: "block" } }, label != null && React.createElement("div", { style: fieldLabel(T) }, label), React.createElement("input", { type: "number", step: step3, "aria-label": label == null ? name : void 0, ...num7 }));
@@ -42776,6 +42944,60 @@ ${+span.toPrecision(4)}, 0`;
   var PointTable = ({ T, pts, onSet, xLabel = "x", yLabel = "y", step: step3 = "0.1", maxHeight = 260 }) => {
     const head = { fontSize: 10, color: T.textMuted, fontWeight: 600, textAlign: "left", padding: "4px 4px 3px", background: T.panel, position: "sticky", top: 0, zIndex: 1 };
     return React.createElement("div", { style: { maxHeight, overflowY: "auto", border: `1px solid ${T.border2}`, borderRadius: 4, padding: "0 4px 2px", background: T.panel } }, React.createElement("table", { style: { width: "100%", borderCollapse: "collapse", tableLayout: "fixed" } }, React.createElement("thead", null, React.createElement("tr", null, React.createElement("th", { scope: "col", style: { ...head, width: 22, textAlign: "center", padding: "4px 0 3px" } }, "#"), React.createElement("th", { scope: "col", style: head }, xLabel), React.createElement("th", { scope: "col", style: head }, yLabel))), React.createElement("tbody", null, pts.map((p, i) => React.createElement("tr", { key: i }, React.createElement("td", { style: { padding: "0 0 2px", fontSize: 10, color: T.textMuted, textAlign: "center", fontVariantNumeric: "tabular-nums" } }, i + 1), React.createElement("td", { style: { padding: "0 2px 2px" } }, React.createElement(PointCell, { v: p.x, step: step3, on: (v) => onSet(i, { x: v }), label: `Point ${i + 1}, ${xLabel}` })), React.createElement("td", { style: { padding: "0 2px 2px" } }, React.createElement(PointCell, { v: p.y, step: step3, on: (v) => onSet(i, { y: v }), label: `Point ${i + 1}, ${yLabel}` })))))));
+  };
+  var SEG_LABELS = [["spline", "Spline"], ["line", "Line"], ["arc", "Arc"]];
+  var RadiusCell = ({ radius, onCommit, label }) => {
+    const [draft2, setDraft] = useState(null);
+    useEffect(() => {
+      setDraft(null);
+    }, [radius]);
+    const commit = (e) => {
+      const value = e.currentTarget.valueAsNumber;
+      if (draft2 !== null && Number.isFinite(value) && value > 0 && value !== radius) onCommit(value);
+      setDraft(null);
+    };
+    return React.createElement(
+      "input",
+      {
+        type: "number",
+        step: "0.1",
+        "aria-label": label,
+        value: draft2 ?? radius,
+        style: { width: "100%", boxSizing: "border-box", padding: "3px 6px", fontSize: 12, fontVariantNumeric: "tabular-nums" },
+        onChange: (e) => setDraft(e.target.value),
+        onBlur: commit,
+        onKeyDown: (e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            e.currentTarget.blur();
+          }
+        }
+      }
+    );
+  };
+  var SegmentTable = ({ T, ctrl, segs, closed, onType, onRadius, onHover, maxHeight = 220 }) => {
+    useEffect(() => () => onHover?.(null), [onHover]);
+    const n2 = ctrl.length;
+    const head = { fontSize: 10, color: T.textMuted, fontWeight: 600, textAlign: "left", padding: "4px 4px 3px", background: T.panel, position: "sticky", top: 0, zIndex: 1 };
+    const field = { width: "100%", boxSizing: "border-box", padding: "3px 4px", fontSize: 12 };
+    return React.createElement(
+      "div",
+      {
+        style: { maxHeight, overflowY: "auto", border: `1px solid ${T.border2}`, borderRadius: 4, padding: "0 4px 2px", background: T.panel },
+        onPointerLeave: () => onHover?.(null)
+      },
+      React.createElement("table", { style: { width: "100%", borderCollapse: "collapse", tableLayout: "fixed" } }, React.createElement("thead", null, React.createElement("tr", null, React.createElement("th", { scope: "col", style: { ...head, width: 44, textAlign: "center", padding: "4px 0 3px" } }, "from"), React.createElement("th", { scope: "col", style: head }, "type"), React.createElement("th", { scope: "col", style: head }, "radius"))), React.createElement("tbody", null, Array.from({ length: segCount(n2, closed) }, (_, i) => {
+        const s = segs[i], [a, b] = segEnds(ctrl, i), to = (i + 1) % n2 + 1;
+        return React.createElement("tr", { key: i, onPointerEnter: () => onHover?.(i) }, React.createElement("td", { style: { padding: "0 0 2px", fontSize: 10, color: T.textMuted, textAlign: "center", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" } }, i + 1, " \u2192 ", to), React.createElement("td", { style: { padding: "0 2px 2px" } }, React.createElement("select", { value: s.type, onChange: (e) => onType(i, e.target.value), "aria-label": `Segment from point ${i + 1} to point ${to}, type`, style: field }, SEG_LABELS.map(([k, l]) => React.createElement("option", { key: k, value: k }, l)))), React.createElement("td", { style: { padding: "0 2px 2px" } }, s.type === "arc" ? React.createElement(
+          RadiusCell,
+          {
+            radius: +arcRadius(a, b, s.bulge).toFixed(4),
+            label: `Segment from point ${i + 1} to point ${to}, radius`,
+            onCommit: (v) => onRadius(i, v)
+          }
+        ) : React.createElement("span", { style: { display: "block", fontSize: 12, color: T.textMuted, paddingLeft: 7 } }, "\u2014")));
+      })))
+    );
   };
 
   var angleOf2 = (O, P3) => Math.atan2(P3.y - O.y, P3.x - O.x);
@@ -43230,6 +43452,7 @@ ${+span.toPrecision(4)}, 0`;
     const [pathTimingBranch, setPathTimingBranch] = useState(1);
     const [pathSub, setPathSub] = useState("points");
     const [pathTarget, setPathTarget] = useState(null);
+    const targetTimed = useMemo(() => isTimed(pathTarget), [pathTarget]);
     const [pathInferRef, setPathInferRef] = useState(false);
     const [pathResample, setPathResample] = useState(PATH_MATCH_TARGETS);
     const [pathEffort, setPathEffort] = useState("normal");
@@ -43237,27 +43460,49 @@ ${+span.toPrecision(4)}, 0`;
     const pathFileRef = useRef(null);
     const [pathDraft, setPathDraft] = useState(null);
     const [pathDraftClosed, setPathDraftClosed] = useState(false);
+    const [pathDraftSegs, setPathDraftSegs] = useState([]);
+    const [newSegType, setNewSegType] = useState("spline");
+    const [hoverSeg, setHoverSeg] = useState(null);
     const [pathDrawArmed, setPathDrawArmed] = useState(false);
     const pathDraftActive = mode === "path" && pathSub === "target" && pathDraft !== null;
     const pathDrawingActive = pathDraftActive && pathDrawArmed;
     const drawFinalizedRef = useRef(false);
-    const drawnTarget = (ctrl, closed) => {
-      const dense = resamplePath(makePathDoc(ctrl, { closed }), 200, { spline: true });
-      return dense ? { ...dense, meta: { source: "draw", label: "Hand-drawn spline", ctrl: ctrl.map((p) => ({ x: p.x, y: p.y })) } } : null;
-    };
+    const drawnTarget = (ctrl, closed, segs) => drawnTargetDoc(ctrl, segs, closed);
     const pathCtrl = pathTarget && pathTarget.meta.source === "draw" && pathTarget.meta.ctrl ? pathTarget.meta.ctrl : null;
+    const sampledTarget = pathTarget && !pathCtrl;
+    const pathSegs = useMemo(() => pathCtrl ? segsFor(pathTarget.meta.segs, pathCtrl.length) : null, [pathTarget, pathCtrl]);
     const setCtrlPt = (i, p) => {
       setPathTarget((d) => {
         if (!d || !d.meta.ctrl) return d;
-        return drawnTarget(d.meta.ctrl.map((q, j) => j === i ? { ...q, ...p } : q), d.closed) || d;
+        return drawnTarget(d.meta.ctrl.map((q, j) => j === i ? { ...q, ...p } : q), d.closed, d.meta.segs) || d;
       });
       setPathMatch(null);
+    };
+    const setTargetSegs = (fn) => {
+      setPathTarget((d) => {
+        if (!d || !d.meta.ctrl) return d;
+        return drawnTarget(d.meta.ctrl, d.closed, fn(d.meta.ctrl, segsFor(d.meta.segs, d.meta.ctrl.length), d.closed)) || d;
+      });
+      setPathMatch(null);
+    };
+    const newSeg = (ctrl, segs, i, closed) => newSegType === "arc" ? { type: "arc", bulge: newArcBulge(ctrl, segs, i, closed) } : { type: newSegType };
+    const segsWithPoint = (pts, segs, p) => {
+      const ctrl = [...pts, p], n2 = ctrl.length, S2 = segsFor(segs, n2).map((x) => ({ ...x }));
+      if (n2 >= 2) S2[n2 - 2] = newSeg(ctrl, S2, n2 - 2, false);
+      S2[n2 - 1] = newSeg(ctrl, S2, n2 - 1, true);
+      return S2;
+    };
+    const segsClosed = (pts, segs) => {
+      const n2 = pts.length, S2 = segsFor(segs, n2).map((x) => ({ ...x }));
+      if (n2 >= 2) S2[n2 - 1] = newSeg(pts, S2, n2 - 1, true);
+      return S2;
     };
     const draftHist = useRef({ past: [], future: [] });
     const draftDragBase = useRef(null);
     const startPathDraft = () => {
       draftHist.current = { past: [], future: [] };
       setPathDraft(pathCtrl ? pathCtrl.map((p) => ({ ...p })) : []);
+      setPathDraftSegs(pathSegs ? pathSegs.map((x) => ({ ...x })) : []);
       setPathDraftClosed(pathCtrl ? !!pathTarget.closed : false);
       setPathDrawArmed(true);
     };
@@ -43265,16 +43510,27 @@ ${+span.toPrecision(4)}, 0`;
       draftHist.current.past.push(prev);
       draftHist.current.future.length = 0;
     };
-    const editDraft = (pts, closed = pathDraftClosed) => {
-      recordDraftStep({ pts: pathDraft, closed: pathDraftClosed });
-      setPathDraft(pts);
-      setPathDraftClosed(closed);
+    const draftState = () => ({ pts: pathDraft, segs: pathDraftSegs, closed: pathDraftClosed });
+    const setDraftState = (d) => {
+      setPathDraft(d.pts);
+      setPathDraftSegs(d.segs);
+      setPathDraftClosed(d.closed);
+    };
+    const editDraft = (pts, closed = pathDraftClosed, segs = pathDraftSegs) => {
+      recordDraftStep(draftState());
+      setDraftState({ pts, segs, closed });
+    };
+    const undoDraftPoint = () => {
+      const pts = pathDraft.slice(0, -1), segs = pathDraftSegs.slice(0, -1);
+      const beforeAdd = draftHist.current.past.findLast((step3) => step3.pts.length === pts.length);
+      if (pts.length && beforeAdd) segs[pts.length - 1] = beforeAdd.segs[pts.length - 1];
+      editDraft(pts, pathDraftClosed, segs);
     };
     const q4 = (p) => ({ x: Math.round(p.x * 1e4) / 1e4, y: Math.round(p.y * 1e4) / 1e4 });
     const finalizePathDraft = (closedOverride) => {
       if (!pathDraft || pathDraft.length < 2) return;
       const closed = typeof closedOverride === "boolean" ? closedOverride : pathDraftClosed;
-      const t = drawnTarget(pathDraft, closed);
+      const t = drawnTarget(pathDraft, closed, closed && !pathDraftClosed ? segsClosed(pathDraft, pathDraftSegs) : pathDraftSegs);
       if (!t) return;
       drawFinalizedRef.current = true;
       setPathTarget(t);
@@ -43294,19 +43550,15 @@ ${+span.toPrecision(4)}, 0`;
         cancelPathDraft();
         return;
       }
-      h.future.push({ pts: pathDraft, closed: pathDraftClosed });
-      const d = h.past.pop();
-      setPathDraft(d.pts);
-      setPathDraftClosed(d.closed);
+      h.future.push(draftState());
+      setDraftState(h.past.pop());
     };
     const redoDraft = () => {
       const h = draftHist.current;
       if (!h.future.length) return;
       onUp();
-      h.past.push({ pts: pathDraft, closed: pathDraftClosed });
-      const d = h.future.pop();
-      setPathDraft(d.pts);
-      setPathDraftClosed(d.closed);
+      h.past.push(draftState());
+      setDraftState(h.future.pop());
     };
     const [optBusy, setOptBusy] = useState(false);
     const [optProgress, setOptProgress] = useState(0);
@@ -43477,9 +43729,15 @@ ${+span.toPrecision(4)}, 0`;
       [pathPts, pathN, pathPhi, pathPivW.x, pathPivW.y, pathPivZ.x, pathPivZ.y, pathBurmester, pathTiming, pathTimingDir, pathTimingBranch, pathSub, pathTargets, pathDragging]
     );
     const pathActive = useMemo(() => pathSub === "target" ? pathMatch ? pathMatch.result : { ok: false, reason: pathTarget ? "not-matched" : "no-target", n: 0 } : pathResult, [pathSub, pathMatch, pathTarget, pathResult]);
-    useEffect(() => {
+    const matchTimed = pathTiming && targetTimed;
+    useLayoutEffect(() => {
       setPathMatch(null);
-    }, [pathTarget]);
+      if (optKindRef.current === "match" && optRef.current) {
+        optRef.current = null;
+        setOptBusy(false);
+        setOptProgress(0);
+      }
+    }, [pathTarget, pathResample, matchTimed]);
     const pathArmLen = 0.32 * pathSpan(pathPts, pathN);
     const pathArmEnd = (j) => {
       const p = pathPts[j], t = rad2(pathPhiEff[j] ?? 0);
@@ -43934,7 +44192,7 @@ ${+span.toPrecision(4)}, 0`;
         }
       } else if (mode === "path") {
         if (pathSub === "points") pathPts.slice(0, pathN).forEach((p) => pts.push({ x: p.x, y: p.y }));
-        if (pathTargetDoc && !drawFinalizedRef.current) pathTargetDoc.pts.forEach((p) => pts.push({ x: p.x, y: p.y }));
+        if (pathTargetDoc && (pathSub === "points" || !drawFinalizedRef.current)) pathTargetDoc.pts.forEach((p) => pts.push({ x: p.x, y: p.y }));
         if (pathActive.ok) {
           pts.push(pathActive.O2, pathActive.O4);
           if (pathActive.Ws) pathActive.Ws.forEach((w) => pts.push(w));
@@ -44100,16 +44358,27 @@ ${+span.toPrecision(4)}, 0`;
       }
       if (mode === "path") {
         if (pathSub === "target") {
+          const arcHandle = (ctrl, segs, closed, kind) => {
+            for (let i = 0; i < segCount(ctrl.length, closed); i++) {
+              if (segs[i]?.type !== "arc") continue;
+              const [a, b] = segEnds(ctrl, i), arc = arcOf(a, b, segs[i].bulge);
+              if (arc && vdist(world, arc.M) < tol) return { kind, idx: i };
+            }
+            return null;
+          };
           if (!pathDraft) {
-            if (pathCtrl) for (let i = 0; i < pathCtrl.length; i++) {
-              if (vdist(world, pathCtrl[i]) < tol) return { kind: "ctrlPt", idx: i };
+            if (pathCtrl) {
+              for (let i = 0; i < pathCtrl.length; i++) {
+                if (vdist(world, pathCtrl[i]) < tol) return { kind: "ctrlPt", idx: i };
+              }
+              return arcHandle(pathCtrl, pathSegs, !!pathTarget.closed, "arcMid");
             }
             return null;
           }
           for (let i = 0; i < pathDraft.length; i++) {
             if (vdist(world, pathDraft[i]) < tol) return { kind: "draftPt", idx: i };
           }
-          return null;
+          return arcHandle(pathDraft, segsFor(pathDraftSegs, pathDraft.length), pathDraftClosed, "draftArc");
         }
         for (let i = 0; i < pathN; i++) {
           if (pathResult.ok) {
@@ -44166,7 +44435,11 @@ ${+span.toPrecision(4)}, 0`;
       pathArmLen,
       pathSub,
       pathDraft,
-      pathCtrl
+      pathCtrl,
+      pathSegs,
+      pathTarget,
+      pathDraftSegs,
+      pathDraftClosed
     ]);
     const closeDraftRef = useRef(null);
     const canvasPointer = useRef(null);
@@ -44181,7 +44454,7 @@ ${+span.toPrecision(4)}, 0`;
         return;
       }
       const h = pickHandle(world);
-      draftDragBase.current = h && h.kind === "draftPt" ? { pts: pathDraft, closed: pathDraftClosed } : null;
+      draftDragBase.current = h && (h.kind === "draftPt" || h.kind === "draftArc") ? draftState() : null;
       if (h) {
         setDrag({ ...h });
         closeDraftRef.current = pathDrawingActive && h.kind === "draftPt" && h.idx === 0 && pathDraft.length >= 3 ? { sx, sy } : null;
@@ -44190,7 +44463,8 @@ ${+span.toPrecision(4)}, 0`;
           world.x = Math.round(world.x / GRID_SNAP_STEP) * GRID_SNAP_STEP;
           world.y = Math.round(world.y / GRID_SNAP_STEP) * GRID_SNAP_STEP;
         }
-        editDraft([...pathDraft, snapToGrid2 ? world : q4(world)]);
+        const placed2 = snapToGrid2 ? world : q4(world);
+        editDraft([...pathDraft, placed2], pathDraftClosed, segsWithPoint(pathDraft, pathDraftSegs, placed2));
         closeDraftRef.current = null;
       } else {
         setDrag({ kind: "pan", sx, sy, panX: view.panX, panY: view.panY });
@@ -44218,7 +44492,8 @@ ${+span.toPrecision(4)}, 0`;
           setView((v) => ({ ...v, panX: drag.panX + (sx - drag.sx), panY: drag.panY + (sy - drag.sy) }));
           return;
         }
-        if (drag.kind !== "draftPt") docHistory.beginGroup(drag);
+        if (drag.kind !== "draftPt" && drag.kind !== "draftArc") docHistory.beginGroup(drag);
+        const rawWorld = { x: world.x, y: world.y };
         if (snapToGrid2) {
           world.x = Math.round(world.x / GRID_SNAP_STEP) * GRID_SNAP_STEP;
           world.y = Math.round(world.y / GRID_SNAP_STEP) * GRID_SNAP_STEP;
@@ -44275,6 +44550,23 @@ ${+span.toPrecision(4)}, 0`;
           setPathDraft((arr) => arr.map((p, i) => i === drag.idx ? q4(world) : p));
         } else if (drag.kind === "ctrlPt") {
           setCtrlPt(drag.idx, q4(world));
+        } else if (drag.kind === "draftArc" || drag.kind === "arcMid") {
+          const perPx = Math.abs(toWorld(1, 0).x - toWorld(0, 0).x) || 1e-3;
+          const bulgeTo = (ctrl) => {
+            const [a, b] = segEnds(ctrl, drag.idx);
+            const k = bulgeAt(a, b, rawWorld), R = arcRadius(a, b, k);
+            const round = snapToGrid2 ? Math.max(GRID_SNAP_STEP, Math.round(R / GRID_SNAP_STEP) * GRID_SNAP_STEP) : +R.toFixed(Math.max(0, Math.min(12, Math.ceil(-Math.log10(perPx)))));
+            return bulgeForRadius(a, b, round, k);
+          };
+          if (drag.kind === "draftArc") {
+            if (draftDragBase.current) {
+              recordDraftStep(draftDragBase.current);
+              draftDragBase.current = null;
+            }
+            setPathDraftSegs((S2) => segsFor(S2, pathDraft.length).map((x, i) => i === drag.idx ? { type: "arc", bulge: bulgeTo(pathDraft) } : x));
+          } else {
+            setTargetSegs((ctrl, S2) => S2.map((x, i) => i === drag.idx ? { type: "arc", bulge: bulgeTo(ctrl) } : x));
+          }
         }
       });
     };
@@ -44433,12 +44725,13 @@ ${+span.toPrecision(4)}, 0`;
       ctx.stroke();
       if (mode === "path" && pathTargetDoc && pathTargetDoc.pts.length > 1) {
         const tp = pathTargetDoc.pts;
+        const line3 = pathSub === "target" && pathCtrl && !pathDraft ? curveSamples(pathCtrl, pathSegs, pathTargetDoc.closed) : tp;
         ctx.strokeStyle = T.targetCol;
         ctx.lineWidth = 2.2;
         ctx.setLineDash([7, 5]);
         ctx.beginPath();
-        ctx.moveTo(SX(tp[0].x), SY(tp[0].y));
-        for (let i = 1; i < tp.length; i++) ctx.lineTo(SX(tp[i].x), SY(tp[i].y));
+        ctx.moveTo(SX(line3[0].x), SY(line3[0].y));
+        for (let i = 1; i < line3.length; i++) ctx.lineTo(SX(line3[i].x), SY(line3[i].y));
         if (pathTargetDoc.closed) ctx.closePath();
         ctx.stroke();
         ctx.setLineDash([]);
@@ -44470,23 +44763,57 @@ ${+span.toPrecision(4)}, 0`;
           ctx.fillText(withXY(`${i + 1}`, p), SX(p.x) + 10, SY(p.y) + 14);
         }
       };
-      if (mode === "path" && pathSub === "target" && pathCtrl && !pathDraft) splinePts(pathCtrl, "ctrlPt");
-      if (pathDraftActive) {
-        if (pathDraft.length > 1) {
-          const preview = resamplePath(makePathDoc(pathDraft, { closed: pathDraftClosed }), 96, { spline: true });
-          if (preview) {
-            const pp = preview.pts;
-            ctx.strokeStyle = T.targetCol;
-            ctx.lineWidth = 2;
-            ctx.setLineDash([]);
-            ctx.beginPath();
-            ctx.moveTo(SX(pp[0].x), SY(pp[0].y));
-            for (let i = 1; i < pp.length; i++) ctx.lineTo(SX(pp[i].x), SY(pp[i].y));
-            if (pathDraftClosed) ctx.closePath();
-            ctx.stroke();
+      const arcHandles = (ctrl, segs, closed, kind) => {
+        for (let i = 0; i < segCount(ctrl.length, closed); i++) {
+          if (segs[i]?.type !== "arc") continue;
+          const [a, b] = segEnds(ctrl, i), arc = arcOf(a, b, segs[i].bulge);
+          if (!arc) continue;
+          const hot = hover && hover.kind === kind && hover.idx === i || drag && drag.kind === kind && drag.idx === i;
+          ctx.beginPath();
+          ctx.arc(SX(arc.M.x), SY(arc.M.y), hot ? 6.5 : 5, 0, TAU2);
+          ctx.fillStyle = T.canvasBg;
+          ctx.strokeStyle = T.targetCol;
+          ctx.lineWidth = 2;
+          ctx.fill();
+          ctx.stroke();
+          if (hot || showValues) {
+            ctx.fillStyle = T.targetCol;
+            ctx.font = "700 12px ui-monospace,monospace,sans-serif";
+            ctx.fillText(`R ${fmt2(arc.R, 2)}`, SX(arc.M.x) + 10, SY(arc.M.y) - 8);
           }
         }
+      };
+      const segHighlight = (ctrl, segs, closed) => {
+        if (hoverSeg == null || hoverSeg >= segCount(ctrl.length, closed)) return;
+        const piece = curvePieces(ctrl, segs, closed)[hoverSeg];
+        ctx.strokeStyle = T.accent;
+        ctx.lineWidth = 4.5;
+        ctx.setLineDash([]);
+        ctx.beginPath();
+        ctx.moveTo(SX(piece[0].x), SY(piece[0].y));
+        for (let i = 1; i < piece.length; i++) ctx.lineTo(SX(piece[i].x), SY(piece[i].y));
+        ctx.stroke();
+      };
+      if (mode === "path" && pathSub === "target" && pathCtrl && !pathDraft) {
+        segHighlight(pathCtrl, pathSegs, !!pathTarget.closed);
+        splinePts(pathCtrl, "ctrlPt");
+        arcHandles(pathCtrl, pathSegs, !!pathTarget.closed, "arcMid");
+      }
+      if (pathDraftActive) {
+        const draftSegs = segsFor(pathDraftSegs, pathDraft.length);
+        if (pathDraft.length > 1) {
+          const pp = curveSamples(pathDraft, draftSegs, pathDraftClosed);
+          ctx.strokeStyle = T.targetCol;
+          ctx.lineWidth = 2;
+          ctx.setLineDash([]);
+          ctx.beginPath();
+          ctx.moveTo(SX(pp[0].x), SY(pp[0].y));
+          for (let i = 1; i < pp.length; i++) ctx.lineTo(SX(pp[i].x), SY(pp[i].y));
+          if (pathDraftClosed) ctx.closePath();
+          ctx.stroke();
+        }
         splinePts(pathDraft, "draftPt");
+        arcHandles(pathDraft, draftSegs, pathDraftClosed, "draftArc");
         if (pathDrawingActive && pathDraft.length >= 3) {
           const p0 = pathDraft[0];
           ctx.strokeStyle = T.targetCol;
@@ -44569,7 +44896,11 @@ ${+span.toPrecision(4)}, 0`;
       pathSub,
       pathTargetDoc,
       pathCtrl,
+      pathSegs,
+      pathTarget,
       pathDraft,
+      pathDraftSegs,
+      hoverSeg,
       pathDraftClosed,
       pathDrawArmed,
       pathTiming,
@@ -46322,6 +46653,7 @@ ${+span.toPrecision(4)}, 0`;
       window.addEventListener("keydown", onKey);
       return () => window.removeEventListener("keydown", onKey);
     }, [onClose, showMenu, showExamples, showHelp, showAbout, showFeedback, suggestRotate]);
+    const { finishDraft } = useStableHandlers({ finishDraft: finalizePathDraft });
     useEffect(() => {
       if (!pathDraftActive || !active) return;
       const onKey = (e) => {
@@ -46330,12 +46662,12 @@ ${+span.toPrecision(4)}, 0`;
         if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
         if (e.key === "Enter" && pathDraft.length >= 2) {
           e.preventDefault();
-          finalizePathDraft();
+          finishDraft();
         }
       };
       window.addEventListener("keydown", onKey);
       return () => window.removeEventListener("keydown", onKey);
-    }, [pathDraft, pathDraftClosed, pathDraftActive, active]);
+    }, [pathDraft, pathDraftActive, active, finishDraft]);
     const downloadGif = useCallback(async () => {
       const ok = mode === "guidance" ? guidanceMech ? guidanceMech.ok : guidanceResult.ok : mode === "path" ? pathActive.ok : mode === "function" ? functionResult.ok : mode === "dwell" ? !!(dwellResult && dwellResult.result.ok) : mode === "slider" ? qrGeneric ? !!(qrMech && qrMech.ok) : sliderResult.ok : false;
       if (!ok || gifBusy) return;
@@ -46391,7 +46723,7 @@ ${+span.toPrecision(4)}, 0`;
       if (optBusy || mode !== "path" || !pathTargets) return;
       optKindRef.current = "match";
       optRef.current = createPathMatcher(pathTargetDoc, pathTargets, {
-        timing: pathTiming && pathTargets.timed,
+        timing: matchTimed,
         budget: PATH_EFFORT[pathEffort] ?? PATH_EFFORT.normal
       });
       setOptBusy(true);
@@ -47013,9 +47345,9 @@ ${+span.toPrecision(4)}, 0`;
       {
         className: "btn",
         style: { flex: 1 },
-        disabled: optBusy || pathTarget && pathTarget.meta.source === "draw",
+        disabled: optBusy || !!pathCtrl,
         onClick: () => pathFileRef.current && pathFileRef.current.click(),
-        title: pathTarget && pathTarget.meta.source === "draw" ? "Clear the drawn curve first to import one instead" : "Load a .kinepath document or an x,y[,theta] CSV"
+        title: pathCtrl ? "Clear the drawn curve first to import one instead" : "Load a .kinepath document or an x,y[,theta] CSV"
       },
       "Import\u2026"
     ), React.createElement(
@@ -47023,9 +47355,9 @@ ${+span.toPrecision(4)}, 0`;
       {
         className: "btn",
         style: { flex: 1 },
-        disabled: optBusy || pathTarget && pathTarget.meta.source !== "draw",
+        disabled: optBusy || sampledTarget,
         onClick: startPathDraft,
-        title: pathTarget && pathTarget.meta.source !== "draw" ? "Clear the imported curve first to draw one instead" : pathCtrl ? "Place more points on the drawn curve" : "Click points on the canvas and smooth them into a spline"
+        title: sampledTarget ? "Clear the target curve first to draw one instead" : pathCtrl ? "Place more points on the drawn curve" : "Click points on the canvas to draw the target curve"
       },
       pathCtrl ? "Add points" : "Draw"
     ), React.createElement(
@@ -47040,14 +47372,14 @@ ${+span.toPrecision(4)}, 0`;
         }
       },
       "Clear"
-    )), pathDraft !== null ? React.createElement(React.Fragment, null, React.createElement("div", { style: { fontSize: 11.5, color: T.textMuted, marginBottom: 10, lineHeight: 1.4 } }, pathDraft.length, " point", pathDraft.length === 1 ? "" : "s", " placed. Click the canvas to add points. Drag to adjust", pathDraft.length >= 3 ? ", or click point 1 again to close the loop and finish" : "", ". Finish with middle-click, Enter, or Done below."), React.createElement(
+    )), pathDraft !== null ? React.createElement(React.Fragment, null, React.createElement("div", { style: { fontSize: 11.5, color: T.textMuted, marginBottom: 10, lineHeight: 1.4 } }, pathDraft.length, " point", pathDraft.length === 1 ? "" : "s", " placed. Click the canvas to add points. Drag to adjust", pathDraft.length >= 3 ? ", or click point 1 again to close the loop and finish" : "", ". Finish with middle-click, Enter, or Done below. The canvas rail sets whether the next segment is a spline, a line or an arc; drag the ring at an arc's middle to change its radius."), React.createElement(
       Check3,
       {
         T,
         label: "Closed loop",
         v: pathDraftClosed,
-        on: (v) => editDraft(pathDraft, v),
         style: { marginBottom: 10 },
+        on: (v) => editDraft(pathDraft, v, v ? segsClosed(pathDraft, pathDraftSegs) : pathDraftSegs),
         title: "A closed loop draws its curve back to the first point"
       }
     ), React.createElement("div", { style: { display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 6 } }, React.createElement("button", { className: "btn", onClick: cancelPathDraft }, "Cancel"), React.createElement(
@@ -47056,10 +47388,25 @@ ${+span.toPrecision(4)}, 0`;
         className: "btn pri",
         disabled: pathDraft.length < 2,
         onClick: () => finalizePathDraft(),
-        title: "Smooth these points into a spline and use it as the target curve"
+        title: "Use this curve as the target curve"
       },
       "Done"
-    ))) : pathTarget ? React.createElement(React.Fragment, null, React.createElement("div", { style: { fontSize: 11.5, color: T.textMuted, marginBottom: 10, lineHeight: 1.4 } }, pathTarget.pts.length, " points in", pathTarget.meta.source === "analyzer" ? " from the analyzer" : pathTarget.meta.source === "draw" ? " from your drawing" : "", isTimed(pathTarget) ? ", timed" : ", untimed", pathTarget.units ? ` \xB7 ${fmt2(pathTarget.units.scaleFactor, 4)} ${pathTarget.units.unitLabel}/unit` : "", ".", " ", "Resampled to ", pathTargetDoc ? pathTargetDoc.pts.length : 0, " evenly spaced along its length."), pathCtrl && React.createElement(React.Fragment, null, React.createElement("div", { style: S.secLabel }, "Spline points"), React.createElement("div", { style: { fontSize: 11.5, color: T.textMuted, marginBottom: 8, lineHeight: 1.4 } }, "The spline passes through these points. Drag them on the canvas or edit them here. The canvas values button shows their coordinates."), React.createElement("div", { style: { marginBottom: 12 } }, React.createElement(PointTable, { T, pts: pathCtrl, onSet: setCtrlPt }))), React.createElement("div", { style: S.secLabel }, "Resample to"), React.createElement(
+    ))) : pathTarget ? React.createElement(React.Fragment, null, React.createElement("div", { style: { fontSize: 11.5, color: T.textMuted, marginBottom: 10, lineHeight: 1.4 } }, pathTarget.pts.length, " points in", pathTarget.meta.source === "analyzer" ? " from the analyzer" : pathTarget.meta.source === "draw" ? " from your drawing" : "", targetTimed ? ", timed" : ", untimed", pathTarget.units ? ` \xB7 ${fmt2(pathTarget.units.scaleFactor, 4)} ${pathTarget.units.unitLabel}/unit` : "", ".", " ", "Resampled to ", pathTargetDoc ? pathTargetDoc.pts.length : 0, " evenly spaced along its length."), pathCtrl && React.createElement(React.Fragment, null, React.createElement("div", { style: S.secLabel }, "Curve points"), React.createElement("div", { style: { fontSize: 11.5, color: T.textMuted, marginBottom: 8, lineHeight: 1.4 } }, "The curve passes through these points. Drag them on the canvas or edit them here. The canvas values button shows their coordinates."), React.createElement("div", { style: { marginBottom: 12 } }, React.createElement(PointTable, { T, pts: pathCtrl, onSet: setCtrlPt })), React.createElement("div", { style: S.secLabel }, "Segments"), React.createElement("div", { style: { fontSize: 11.5, color: T.textMuted, marginBottom: 8, lineHeight: 1.4 } }, "Each segment is a spline, a straight line or a circular arc. Set an arc's radius here, or drag the ring at its middle on the canvas."), React.createElement("div", { style: { marginBottom: 12 } }, React.createElement(
+      SegmentTable,
+      {
+        T,
+        ctrl: pathCtrl,
+        segs: pathSegs,
+        closed: !!pathTarget.closed,
+        onHover: setHoverSeg,
+        onType: (i, type) => setTargetSegs((ctrl, segs, closed) => withSegType(ctrl, segs, i, type, closed)),
+        onRadius: (i, R) => setTargetSegs((ctrl, segs) => segs.map((x, j) => {
+          if (j !== i) return x;
+          const [a, b] = segEnds(ctrl, i);
+          return { type: "arc", bulge: bulgeForRadius(a, b, R, x.bulge) };
+        }))
+      }
+    ))), React.createElement("div", { style: S.secLabel }, "Resample to"), React.createElement(
       RangeNum,
       {
         v: pathResample,
@@ -47077,10 +47424,10 @@ ${+span.toPrecision(4)}, 0`;
         v: pathTarget.closed,
         disabled: optBusy,
         style: { marginBottom: 10 },
-        on: (closed) => setPathTarget((d) => !d ? d : d.meta.ctrl ? drawnTarget(d.meta.ctrl, closed) || d : { ...d, closed }),
+        on: (closed) => setPathTarget((d) => !d ? d : d.meta.ctrl ? drawnTarget(d.meta.ctrl, closed, d.meta.segs) || d : { ...d, closed }),
         title: "A closed target must be traced by a fully rotating crank; an open one may be traced by a rocker"
       }
-    ), isTimed(pathTarget) && React.createElement(React.Fragment, null, React.createElement(Check3, { T, label: "Match the timing", v: pathTiming, disabled: optBusy, on: setPathTiming, style: { marginBottom: 6 } }), React.createElement("div", { style: { fontSize: 11.5, color: T.textMuted, marginBottom: 10, lineHeight: 1.4 } }, "Each curve point carries a crank angle. With ", React.createElement("b", null, "Match the timing"), " on, the coupler point must reach each point at its own angle. With it off, the coupler point only has to pass near them.")), React.createElement("div", { style: S.secLabel }, "Search effort"), React.createElement(
+    ), targetTimed && React.createElement(React.Fragment, null, React.createElement(Check3, { T, label: "Match the timing", v: pathTiming, disabled: optBusy, on: setPathTiming, style: { marginBottom: 6 } }), React.createElement("div", { style: { fontSize: 11.5, color: T.textMuted, marginBottom: 10, lineHeight: 1.4 } }, "Each curve point carries a crank angle. With ", React.createElement("b", null, "Match the timing"), " on, the coupler point must reach each point at its own angle. With it off, the coupler point only has to pass near them.")), React.createElement("div", { style: S.secLabel }, "Search effort"), React.createElement(
       SegPill,
       {
         T,
@@ -47478,19 +47825,21 @@ ${+span.toPrecision(4)}, 0`;
         }
       ];
       const drawTools = !inTarget ? [] : [
-        ...!(pathTarget && pathTarget.meta.source !== "draw") ? [
+        ...!sampledTarget ? [
           {
             id: "draw",
             icon: React.createElement(DrawIcon, null),
             on: pathDrawArmed,
             label: pathDraft ? pathDrawArmed ? "Pause drawing" : "Resume drawing" : pathCtrl ? "Add points" : "Draw",
-            tip: "Click points on the canvas and smooth them into a spline",
+            tip: "Click points on the canvas to draw the target curve",
             click: () => {
               if (!pathDraft) startPathDraft();
               else setPathDrawArmed((a) => !a);
             }
           }
-        ] : [],
+        ] : []
+      ];
+      const editTools = !inTarget ? [] : [
         {
           id: "undo-point",
           action: true,
@@ -47498,7 +47847,7 @@ ${+span.toPrecision(4)}, 0`;
           label: "Undo point",
           tip: "Remove the last point placed",
           disabled: !pathDraft || !pathDraft.length,
-          click: () => editDraft(pathDraft.slice(0, -1))
+          click: undoDraftPoint
         },
         {
           id: "clear-curve",
@@ -47509,7 +47858,7 @@ ${+span.toPrecision(4)}, 0`;
           tip: pathDraft ? "Clear the points drawn so far" : "Clear the target curve",
           disabled: pathDraft ? !pathDraft.length : !pathTarget || optBusy,
           click: () => {
-            if (pathDraft) editDraft([]);
+            if (pathDraft) editDraft([], pathDraftClosed, []);
             else {
               setPathTarget(null);
               setPathMatch(null);
@@ -47517,7 +47866,37 @@ ${+span.toPrecision(4)}, 0`;
           }
         }
       ];
-      return [viewTools, drawTools].filter((g) => g.length).map((g, gi) => React.createElement("div", { key: gi, style: { display: "flex", flexDirection: "column", gap: 5 } }, gi > 0 && React.createElement("div", { "aria-hidden": "true", style: { height: 1, background: T.zoomBorder, margin: "1px 1px" } }), g.map(railButton)));
+      const segOff = !pathDrawingActive;
+      const segTools = !inTarget || sampledTarget ? [] : [
+        {
+          id: "seg-spline",
+          icon: React.createElement(SplineSegIcon, null),
+          on: newSegType === "spline",
+          disabled: segOff,
+          label: "Spline segments",
+          tip: "The next segments curve smoothly through the points",
+          click: () => setNewSegType("spline")
+        },
+        {
+          id: "seg-line",
+          icon: React.createElement(LineSegIcon, null),
+          on: newSegType === "line",
+          disabled: segOff,
+          label: "Line segments",
+          tip: "The next segments are straight lines",
+          click: () => setNewSegType("line")
+        },
+        {
+          id: "seg-arc",
+          icon: React.createElement(ArcSegIcon, null),
+          on: newSegType === "arc",
+          disabled: segOff,
+          label: "Arc segments",
+          tip: "The next segments are circular arcs; drag the ring at an arc's middle for its radius",
+          click: () => setNewSegType("arc")
+        }
+      ];
+      return [viewTools, drawTools, segTools, editTools].filter((g) => g.length).map((g, gi) => React.createElement("div", { key: gi, style: { display: "flex", flexDirection: "column", gap: 5 } }, gi > 0 && React.createElement("div", { "aria-hidden": "true", style: { height: 1, background: T.zoomBorder, margin: "1px 1px" } }), g.map(railButton)));
     })()), React.createElement("div", { className: "zoombox", style: S.zoomBox }, React.createElement("button", { style: S.zoomBtn, "aria-label": "Zoom in", title: "Zoom in", onClick: () => zoomBtn(1.2) }, "+"), React.createElement("span", { style: S.zoomLbl }, Math.round(view.zoom * 100), "%"), React.createElement("button", { style: S.zoomBtn, "aria-label": "Zoom out", title: "Zoom out", onClick: () => zoomBtn(1 / 1.2) }, "\u2212"), React.createElement("button", { style: S.zoomBtn, "aria-label": "Reset zoom and pan", title: "Reset zoom and pan", onClick: resetView }, "\u27F3"), React.createElement("button", { style: { ...S.zoomBtn, width: "auto", padding: "0 8px", fontSize: 11 }, "aria-label": "Fit mechanism to view", title: "Fit mechanism to view", onClick: resetView }, "Fit")), React.createElement(StatusToast, { T, msg: saveMsg, style: { top: 48, right: 10 } }), React.createElement(CopyrightTag, { T }), mode === "dwell" && !(dwellResult && dwellResult.result.ok) && React.createElement("div", { style: {
       position: "absolute",
       left: 0,
