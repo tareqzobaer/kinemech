@@ -77,7 +77,7 @@
   "Gear design: external, internal and rack involute meshes, profile shift, undercut, contact ratio and interference checks, and fixed-axis and planetary gear trains",
   "Plots against crank angle or time, CSV export and animated GIF export"
   ],
-  "softwareVersion": "5.9.0",
+  "softwareVersion": "6.0.0",
   "dateModified": "2026-10-21",
   "license": "https://opensource.org/licenses/MIT",
   "isAccessibleForFree": true,
@@ -296,6 +296,8 @@
   html select{-webkit-appearance:none;appearance:none;padding-right:26px;background-image:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%2712%27 height=%277%27 viewBox=%270 0 12 7%27%3E%3Cpath d=%27M1 1l5 5 5-5%27 fill=%27none%27 stroke=%27%23666%27 stroke-width=%271.6%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 9px center;background-size:12px 7px}
   html[data-theme=dark] select{background-image:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%2712%27 height=%277%27 viewBox=%270 0 12 7%27%3E%3Cpath d=%27M1 1l5 5 5-5%27 fill=%27none%27 stroke=%27%23a0a8b8%27 stroke-width=%271.6%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 9px center;background-size:12px 7px}
   html select{padding-right:26px!important}
+
+  html select.select-tight,html[data-theme=dark] select.select-tight{padding-right:18px!important;background-position:right 5px center}
 
   input[type=checkbox]{-webkit-appearance:none;appearance:none;flex-shrink:0;box-sizing:border-box;width:15px;height:15px;margin:0;border:1.5px solid #8a94a8;border-radius:3px;background:#fff center/100% 100% no-repeat;cursor:pointer;vertical-align:middle}
   input[type=checkbox]:checked{background-color:#2f9e6e;border-color:#2f9e6e;background-image:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 14 14%27%3E%3Cpath d=%27M3 7.4l2.8 2.8L11 4.4%27 fill=%27none%27 stroke=%27white%27 stroke-width=%272%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27/%3E%3C/svg%3E")}
@@ -1102,12 +1104,45 @@
     return order ? { order, loopLinks: coreLinks, poiInfo } : null;
   }
   function slotLine(j, links) {
-    const lk = links.find((l) => l.id === j.slotLink);
+    return slotLineFor(links, j.slotLink, j.slotAnchor, j.slotDir);
+  }
+  function slotLineFor(links, linkId, anchor, dir) {
+    const lk = links.find((l) => l.id === linkId);
     if (!lk || lk.joints.length < 2) return null;
-    const anchorId = lk.joints.includes(j.slotAnchor) ? j.slotAnchor : lk.joints[0];
-    let dirId = lk.joints.includes(j.slotDir) ? j.slotDir : lk.joints[1];
+    const anchorId = lk.joints.includes(anchor) ? anchor : lk.joints[0];
+    let dirId = lk.joints.includes(dir) ? dir : lk.joints[1];
     if (dirId === anchorId) dirId = lk.joints.find((id) => id !== anchorId);
     return dirId ? { anchorId, dirId, link: lk } : null;
+  }
+  function hasSecondSlot(j) {
+    return !!j && j.type === "slider" && !j.ground && !!j.slotLink && !!j.slotLink2 && j.slotLink2 !== j.slotLink && !j.slotAngleLock;
+  }
+  function slotLine2(j, links) {
+    return hasSecondSlot(j) ? slotLineFor(links, j.slotLink2, j.slotAnchor2, j.slotDir2) : null;
+  }
+  var slotLineOf = (j, links, which = 1) => which === 2 ? slotLine2(j, links) : slotLine(j, links);
+  var secondBlockKey = (jointId) => `${jointId}:2`;
+  function slotInputLine(j, links, slot = 1) {
+    if (!j || j.type !== "slider" || j.ground || !j.slotLink) return null;
+    return slotLineOf(j, links, slot === 2 ? 2 : 1);
+  }
+  var programInputKey = (p) => p.kind === "rotation" ? `link:${p.linkId}` : `joint:${p.slot === 2 ? secondBlockKey(p.jointId) : p.jointId}`;
+  function tidySlots(j) {
+    if (!j || j.slotLink2 == null && j.slotAnchor2 == null && j.slotDir2 == null) return j;
+    if (!j.slotLink && j.slotLink2) {
+      return {
+        ...j,
+        slotLink: j.slotLink2,
+        slotAnchor: j.slotAnchor2,
+        slotDir: j.slotDir2,
+        slotLink2: void 0,
+        slotAnchor2: void 0,
+        slotDir2: void 0
+      };
+    }
+    if (!j.slotLink2 || j.slotLink2 === j.slotLink || j.ground || j.slotAngleLock)
+      return { ...j, slotLink2: void 0, slotAnchor2: void 0, slotDir2: void 0 };
+    return j;
   }
   function slotLockCarrier(j, links) {
     return links.find((l) => l.id !== j.slotLink && l.joints.includes(j.id) && l.joints.length >= 2 && (!j.slotLockTo || l.id === j.slotLockTo));
@@ -1128,6 +1163,8 @@
       if (j.type === "slider" && !j.ground && j.slotLink) {
         const sl = slotLine(j, links);
         if (sl && jmap.has(sl.anchorId)) addEdge(j.id, sl.anchorId, { kind: "slot", link: sl.link.id });
+        const sl2 = slotLine2(j, links);
+        if (sl2 && jmap.has(sl2.anchorId)) addEdge(j.id, sl2.anchorId, { kind: "slot", link: sl2.link.id });
       }
     }
     const fixedSources = joints.filter((j) => j.ground && j.type !== "slider").map((j) => j.id);
@@ -1190,7 +1227,12 @@
       return j?.ground && j.type === "slider" && !j.slotLink;
     }) : null);
     const moving = program ? link.joints.find((id) => id !== pivot && jmap.has(id) && !fixed(id)) : link.joints.find((id) => !jmap.get(id)?.ground);
-    return pivot && moving ? { pivot, moving } : null;
+    if (pivot && moving) return { pivot, moving };
+    if (program && !link.joints.some((id) => jmap.get(id)?.ground)) {
+      const [a, b] = link.joints.filter((id) => jmap.has(id));
+      if (a && b) return { pivot: a, moving: b, floating: true };
+    }
+    return null;
   }
   var ownBodyRef = (pivotId, links, jmap) => {
     const lk = links.find((l) => l.joints.includes(pivotId) && l.joints.some((jid) => !jmap.get(jid)?.ground));
@@ -1265,6 +1307,13 @@
       if (removedLinks.has(o.slotLink)) set({ slotLink: void 0 });
       if (gone(o.slotAnchor) || gone(o.slotDir))
         set({ slotAnchor: gone(o.slotAnchor) ? void 0 : o.slotAnchor, slotDir: gone(o.slotDir) ? void 0 : o.slotDir });
+      if (removedLinks.has(o.slotLink2)) set({ slotLink2: void 0 });
+      if (gone(o.slotAnchor2) || gone(o.slotDir2))
+        set({ slotAnchor2: gone(o.slotAnchor2) ? void 0 : o.slotAnchor2, slotDir2: gone(o.slotDir2) ? void 0 : o.slotDir2 });
+      {
+        const t = tidySlots(o);
+        if (t !== o) o = t;
+      }
       const f = o.follower;
       if (f && (f.kind === "translating" && gone(f.jointId) || f.kind === "pivoted" && removedLinks.has(f.linkId))) set({ follower: null });
       if (gone(o.meshWith)) set({ meshWith: void 0 });
@@ -4627,7 +4676,7 @@
   var sameReaction = (a, b) => a.linkId === b.linkId && a.jointId === b.jointId && a.kind === b.kind;
   var reactionMag = (r) => r.kind === "lockM" ? Math.abs(r.M || 0) : Math.hypot(r.Fx, r.Fy);
   var isCoupleReaction = (r) => r.kind === "lockM";
-  var isDisplayReaction = (r) => r.kind !== "forceT";
+  var isDisplayReaction = (r) => r.kind !== "forceT" && r.kind !== "forceS";
   function linkCG(lk, solution) {
     const [j1, j2] = lk.joints;
     const p1 = solution.pos[j1], p2 = solution.pos[j2];
@@ -4724,7 +4773,7 @@
     const massedGroundSliders = joints.filter((j) => j.type === "slider" && j.ground && j.mass != null);
     const massedGroundIds = new Set(massedGroundSliders.map((j) => j.id));
     const clock = driverKind === "clock";
-    const programmedSliders = clock ? new Map(driverTarget.filter((i) => i.kind === "translation").map((i) => [i.jointId, i.id])) : null;
+    const programmedSliders = clock ? new Map(driverTarget.filter((i) => i.kind === "translation").map((i) => [i.slot === 2 ? secondBlockKey(i.jointId) : i.jointId, i.id])) : null;
     const rowMap = new Map();
     let rowCursor = 0;
     for (const lk of movingLinks) {
@@ -4732,6 +4781,11 @@
       rowCursor += 3;
     }
     for (const j of massedGroundSliders) {
+      rowMap.set(j.id, { start: rowCursor, width: 2 });
+      rowCursor += 2;
+    }
+    const freePins = joints.filter((j) => slotLine2(j, links) && !movingLinks.some((lk) => lk.joints.includes(j.id)));
+    for (const j of freePins) {
       rowMap.set(j.id, { start: rowCursor, width: 2 });
       rowCursor += 2;
     }
@@ -4765,7 +4819,7 @@
     }
     for (const j of joints) {
       if (j.type !== "slider") continue;
-      const owner = movingLinks.find((lk) => lk.joints.includes(j.id));
+      const owner = movingLinks.find((lk) => lk.joints.includes(j.id)) || (freePins.includes(j) ? { id: j.id } : null);
       if (!owner) continue;
       if (j.ground) {
         const bodyId = massedGroundIds.has(j.id) ? j.id : owner.id;
@@ -4780,6 +4834,15 @@
           jointId: j.id,
           dim: 1
         });
+        if (slotLine2(j, links))
+          unknowns.push({
+            kind: "slot",
+            slot: 2,
+            linkA: owner.id,
+            linkB: movingIds.has(j.slotLink2) ? j.slotLink2 : null,
+            jointId: j.id,
+            dim: 1
+          });
         if (j.slotAngleLock && slotLockCarrier(j, links) === owner)
           unknowns.push({
             kind: "lockM",
@@ -4788,6 +4851,20 @@
             jointId: j.id,
             dim: 1
           });
+        if (clock) for (const slot of [1, 2]) {
+          const inputId = programmedSliders.get(slot === 2 ? secondBlockKey(j.id) : j.id);
+          if (inputId == null) continue;
+          const slotLinkId = slot === 2 ? j.slotLink2 : j.slotLink;
+          unknowns.push({
+            kind: "forceS",
+            slot,
+            linkA: owner.id,
+            linkB: movingIds.has(slotLinkId) ? slotLinkId : null,
+            jointId: j.id,
+            dim: 1,
+            inputId
+          });
+        }
       }
     }
     const bodyOfPoint = (jid) => {
@@ -4845,8 +4922,10 @@
           const points = rotationInputPoints(crank, jmap, { program: true });
           if (!points) return { ok: false, reason: "no-driver-pivot", inputId: inp.id };
           unknowns.push({ kind: "torque", linkA: inp.linkId, linkB: null, jointId: points.pivot, dim: 1, inputId: inp.id });
-        } else if (!unknowns.some((u) => u.kind === "forceT" && u.jointId === inp.jointId)) {
-          return { ok: false, reason: "no-driver-slider", inputId: inp.id };
+        } else if (!unknowns.some((u) => (u.kind === "forceT" || u.kind === "forceS") && u.inputId === inp.id)) {
+          const j = jmap.get(inp.jointId);
+          const bare = j?.type === "slider" && !j.ground && j.slotLink && !slotLine2(j, links) && !movingLinks.some((lk) => lk.joints.includes(j.id));
+          if (!bare) return { ok: false, reason: "no-driver-slider", inputId: inp.id };
         }
       }
     } else if (driverKind === "rotation") {
@@ -4873,9 +4952,10 @@
     }
     if (col !== rowCursor)
       return { ok: false, reason: "topology", detail: `${col} unknown(s) vs ${rowCursor} equation(s)` };
-    return { ok: true, unknowns, movingLinks, massedGroundSliders, rowMap, nUnknowns: col };
+    return { ok: true, unknowns, movingLinks, massedGroundSliders, freePins, rowMap, nUnknowns: col };
   }
   function solveDynamics(joints, links, solution, driverKind, driverTarget, gravityOn, gravityMag, elements = [], mu = 1) {
+    var _a, _b;
     if (!solution.ok) return { ok: false, reason: "no-solution" };
     if (!solution.acc) return { ok: false, reason: "singular" };
     {
@@ -4887,7 +4967,7 @@
     }
     const enum_ = enumerateDynamicsUnknowns(joints, links, solution, driverKind, driverTarget);
     if (!enum_.ok) return enum_;
-    const { unknowns, movingLinks, massedGroundSliders, rowMap, nUnknowns: n2 } = enum_;
+    const { unknowns, movingLinks, massedGroundSliders, freePins, rowMap, nUnknowns: n2 } = enum_;
     const missing = movingLinks.filter((lk) => lk.mass == null || lk.Icg == null);
     if (missing.length) return { ok: false, reason: "missing-mass", missingLinks: missing.map((lk) => lk.id) };
     const negativeLinks = movingLinks.filter((lk) => lk.mass < 0 || lk.Icg < 0).map((lk) => lk.id);
@@ -4948,6 +5028,12 @@
     const A = Array.from({ length: n2 }, () => new Array(n2).fill(0));
     const b = new Array(n2).fill(0);
     const rowOf2 = (id) => rowMap.get(id).start;
+    const slotUnit = (u) => {
+      const sl = slotLineOf(jmap.get(u.jointId), links, u.slot || 1);
+      const pa = solution.pos[sl.anchorId], pd = solution.pos[sl.dirId];
+      const dx = pd.x - pa.x, dy = pd.y - pa.y, dl = Math.hypot(dx, dy) || 1;
+      return { x: dx / dl, y: dy / dl };
+    };
     const add2 = (bodyId, at, col, fx, fy) => {
       if (bodyId == null) return;
       const info = rowMap.get(bodyId);
@@ -4975,7 +5061,7 @@
         add2(u.linkA, at, u.col, -Math.sin(phi), Math.cos(phi));
       } else if (u.kind === "slot") {
         const j = jmap.get(u.jointId);
-        const sl = slotLine(j, links);
+        const sl = slotLineOf(j, links, u.slot || 1);
         const at = solution.pos[u.jointId];
         const pa = solution.pos[sl.anchorId], pd = solution.pos[sl.dirId];
         const dx = pd.x - pa.x, dy = pd.y - pa.y, dl = Math.hypot(dx, dy) || 1;
@@ -4988,6 +5074,11 @@
         const j = jmap.get(u.jointId), phi = j.sliderAngle || 0;
         const at = solution.pos[u.jointId];
         add2(u.linkA, at, u.col, Math.cos(phi), Math.sin(phi));
+      } else if (u.kind === "forceS") {
+        const e = slotUnit(u);
+        const at = solution.pos[u.jointId];
+        add2(u.linkA, at, u.col, e.x, e.y);
+        if (u.linkB) add2(u.linkB, at, u.col, -e.x, -e.y);
       } else if (u.kind === "lockM") {
         A[rowOf2(u.linkA) + 2][u.col] += 1;
         if (u.linkB) A[rowOf2(u.linkB) + 2][u.col] -= 1;
@@ -5120,6 +5211,7 @@
       }
     }
     const reactions = [];
+    const pinForces = {};
     let torque = 0, force = 0, haveTorque = false, haveForce = false;
     const effortOf = new Map();
     for (const u of unknowns) {
@@ -5135,13 +5227,18 @@
           nx = -Math.sin(phi);
           ny = Math.cos(phi);
         } else {
-          const sl = slotLine(jmap.get(u.jointId), links);
+          const sl = slotLineOf(jmap.get(u.jointId), links, u.slot || 1);
           const pa = solution.pos[sl.anchorId], pd = solution.pos[sl.dirId];
           const dx = pd.x - pa.x, dy = pd.y - pa.y, dl = Math.hypot(dx, dy) || 1;
           nx = -dy / dl;
           ny = dx / dl;
         }
-        reactions.push({ linkId: u.linkA, otherLinkId: u.linkB, jointId: u.jointId, kind: u.kind, Fx: N * nx, Fy: N * ny });
+        if (!freePins.some((j) => j.id === u.linkA))
+          reactions.push({ linkId: u.linkA, otherLinkId: u.linkB, jointId: u.jointId, kind: u.kind, Fx: N * nx, Fy: N * ny });
+        else {
+          const pj = jmap.get(u.jointId);
+          (pinForces[_a = u.jointId] || (pinForces[_a] = [])).push({ slot: u.slot || 1, linkId: u.slot === 2 ? pj.slotLink2 : pj.slotLink, Fx: N * nx, Fy: N * ny });
+        }
         if (u.linkB) reactions.push({ linkId: u.linkB, otherLinkId: u.linkA, jointId: u.jointId, kind: u.kind, Fx: -N * nx, Fy: -N * ny });
       } else if (u.kind === "torque") {
         if (!haveTorque) {
@@ -5165,6 +5262,19 @@
           Fx: force1 * Math.cos(phi),
           Fy: force1 * Math.sin(phi)
         });
+      } else if (u.kind === "forceS") {
+        const F = x[u.col], e = slotUnit(u);
+        if (!haveForce) {
+          force = F;
+          haveForce = true;
+        }
+        effortOf.set(u.inputId, F);
+        if (freePins.some((j) => j.id === u.linkA)) {
+          (pinForces[_b = u.jointId] || (pinForces[_b] = [])).push({ slot: u.slot, input: true, inputId: u.inputId, Fx: F * e.x, Fy: F * e.y });
+        } else {
+          reactions.push({ linkId: u.linkA, otherLinkId: u.linkB, jointId: u.jointId, kind: u.kind, slot: u.slot, Fx: F * e.x, Fy: F * e.y });
+        }
+        if (u.linkB) reactions.push({ linkId: u.linkB, otherLinkId: u.linkA, jointId: u.jointId, kind: u.kind, slot: u.slot, Fx: -F * e.x, Fy: -F * e.y });
       } else if (u.kind === "lockM") {
         const m = x[u.col];
         reactions.push({ linkId: u.linkA, otherLinkId: u.linkB, jointId: u.jointId, kind: u.kind, Fx: 0, Fy: 0, M: m });
@@ -5267,7 +5377,8 @@
       perLinkCheck,
       elementValues: elLoads.values,
       frameLoads,
-      ...efforts ? { efforts } : {}
+      ...efforts ? { efforts } : {},
+      ...freePins.length ? { pinForces } : {}
     };
   }
 
@@ -5852,6 +5963,25 @@
     }
     return j.sliderAngle || 0;
   }
+  function crossSlotBadgeAt(x, y, own, other, off, avoid = null) {
+    const ux = Math.cos(own), uy = -Math.sin(own), vx = Math.cos(other), vy = -Math.sin(other);
+    const nx = -uy, ny = ux;
+    const sinA = Math.abs(ux * vy - uy * vx), cosA = Math.abs(ux * vx + uy * vy);
+    const along = sinA > 1e-6 ? Math.max(0, off * (1 - cosA) / sinA) : 0;
+    let best = null, bestScore = -Infinity;
+    for (const side of [1, -1]) for (const dir of [1, -1]) {
+      const px = side * off * nx + dir * along * ux, py = side * off * ny + dir * along * uy;
+      if (Math.abs(px * vy - py * vx) < off - 1e-6) continue;
+      let score = 0;
+      if (px > 0 && py < 0) score -= 1;
+      if (avoid && Math.hypot(x + px - avoid[0], y + py - avoid[1]) < 2 * off) score -= 2;
+      if (score > bestScore) {
+        bestScore = score;
+        best = [x + px, y + py];
+      }
+    }
+    return best || [x + off * nx, y + off * ny];
+  }
   function sliderBadgeSpots(bx, by, ang, ground, ends, bars) {
     const ux = Math.cos(ang), uy = -Math.sin(ang);
     const hx = Math.sin(ang), hy = Math.cos(ang);
@@ -5906,7 +6036,9 @@
   function fbdExplodeOffsets(links, solution, explodeFactor, joints = [], elements = []) {
     const movingLinks = links.filter((lk) => solution.linkKin[lk.id] && !solution.linkKin[lk.id].ground);
     const massedSliders = joints.filter((j) => j.type === "slider" && j.ground && j.mass != null && solution.pos[j.id]);
-    const bodyOf = (id) => massedSliders.find((j) => j.id === id)?.id ?? movingLinks.find((lk) => lk.joints.includes(id))?.id ?? null;
+    const freePins = joints.filter((j) => slotLine2(j, links) && solution.pos[j.id] && !movingLinks.some((lk) => lk.joints.includes(j.id)));
+    const pointBodies = [...massedSliders, ...freePins];
+    const bodyOf = (id) => pointBodies.find((j) => j.id === id)?.id ?? movingLinks.find((lk) => lk.joints.includes(id))?.id ?? null;
     const linearElements = elements.filter((el) => {
       if (el.mode !== "linear" || !solution.pos[el.aJoint] || !solution.pos[el.bJoint]) return false;
       const bodyA = bodyOf(el.aJoint), bodyB = bodyOf(el.bJoint);
@@ -5914,7 +6046,7 @@
     });
     const centroid = (pts) => ({ x: pts.reduce((s, p) => s + p.x, 0) / pts.length, y: pts.reduce((s, p) => s + p.y, 0) / pts.length });
     const ptsOf = (lk) => lk.joints.map((id) => solution.pos[id]).filter(Boolean);
-    const allPts = [...movingLinks.flatMap(ptsOf), ...massedSliders.map((j) => solution.pos[j.id])];
+    const allPts = [...movingLinks.flatMap(ptsOf), ...pointBodies.map((j) => solution.pos[j.id])];
     const offset = {};
     if (allPts.length) {
       const overall = centroid(allPts);
@@ -5941,22 +6073,62 @@
         push(lk.id, centroid(pts));
       }
       for (const j of massedSliders) push(j.id, solution.pos[j.id]);
+      const fixed = joints.filter((j) => j.ground && solution.pos[j.id]).map((j) => solution.pos[j.id]);
+      const ref = fixed.length ? centroid(fixed) : overall;
+      const pinPush = 1.25 * avgR * Math.min(1, explodeFactor / DEFAULT_EXPLODE);
+      for (const j of freePins) {
+        const dx = j.x - ref.x, dy = j.y - ref.y, dl = Math.hypot(dx, dy);
+        offset[j.id] = dl < 1e-9 ? { dx: pinPush, dy: 0 } : { dx: dx / dl * pinPush, dy: dy / dl * pinPush };
+      }
       for (const el of linearElements) push(el.id, centroid([solution.pos[el.aJoint], solution.pos[el.bJoint]]));
     }
-    return { movingLinks, massedSliders, linearElements, offset };
+    return { movingLinks, massedSliders, freePins, linearElements, offset };
   }
   function drawFBDExploded(ctx, { joints, links, solution, dynamics, SX, SY, T, explodeFactor, driverKind, crankLink, driverJoint, programInputs = null, jointNames, linkNumbers = {}, sliderNumbers = {}, hoverFBD, gravityOn, gravityMag, elements = [], showValues = false, only = null, emphJoint = null }) {
-    const { movingLinks, massedSliders, linearElements, offset } = fbdExplodeOffsets(links, solution, explodeFactor, joints, elements);
+    const { movingLinks, massedSliders, freePins, linearElements, offset } = fbdExplodeOffsets(links, solution, explodeFactor, joints, elements);
     if (!movingLinks.length || !Object.keys(offset).length) return {};
     const scr = (linkId, x, y) => {
       const o = offset[linkId] || { dx: 0, dy: 0 };
       return [SX(x + o.dx), SY(y + o.dy)];
     };
+    const freePinIds = new Set(freePins.map((j) => j.id));
     const massedSliderIds = new Set(massedSliders.map((j) => j.id));
     const bodyOf = (jointId) => {
-      if (massedSliderIds.has(jointId)) return jointId;
+      if (massedSliderIds.has(jointId) || freePinIds.has(jointId)) return jointId;
       const lk = movingLinks.find((l) => l.joints.includes(jointId));
       return lk ? lk.id : null;
+    };
+    const slotAngles = (j) => [slotLine(j, links), slotLine2(j, links)].flatMap((sl) => {
+      const A = sl && solution.pos[sl.anchorId], B = sl && solution.pos[sl.dirId];
+      return A && B ? [Math.atan2(B.y - A.y, B.x - A.x)] : [];
+    });
+    const isSlotPin = (j) => !!j && j.type === "slider" && !!j.slotLink && !j.slotAngleLock && !j.ground;
+    const SLOT_HW = 13, SLOT_HH = 8;
+    const drawSlotBlocks = (x, y, angles, hovered) => {
+      ctx.save();
+      ctx.strokeStyle = hovered ? T.accent : T.ground;
+      ctx.lineWidth = hovered ? 3 : 2.5;
+      for (const a of angles) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(-a);
+        ctx.beginPath();
+        roundRect(ctx, -SLOT_HW, -SLOT_HH, SLOT_HW * 2, SLOT_HH * 2, 3);
+        ctx.stroke();
+        ctx.restore();
+      }
+      ctx.restore();
+    };
+    const drawSlotBadges = (j, x, y, angles) => {
+      const off = SLOT_HH + BADGE_R + 4;
+      if (!angles.length || !sliderNumbers[j.id]) return;
+      let b1 = [x - Math.sin(angles[0]) * off, y - Math.cos(angles[0]) * off];
+      if (angles.length > 1) b1 = crossSlotBadgeAt(x, y, angles[0], angles[1], off);
+      drawNumberBadge(ctx, b1[0], b1[1], sliderNumbers[j.id], T, T.ground);
+      if (angles.length > 1 && sliderNumbers[secondBlockKey(j.id)]) {
+        const b2 = crossSlotBadgeAt(x, y, angles[1], angles[0], off, b1);
+        drawNumberBadge(ctx, b2[0], b2[1], sliderNumbers[secondBlockKey(j.id)], T, T.ground);
+      }
     };
     const jmapB = new Map(joints.map((jj) => [jj.id, jj]));
     const movingIdSet = new Set(movingLinks.map((l) => l.id));
@@ -6066,6 +6238,7 @@
     }
     let maxMag = 0;
     for (const r of dynamics.reactions) maxMag = Math.max(maxMag, Math.hypot(r.Fx, r.Fy));
+    for (const fs of Object.values(dynamics.pinForces || {})) for (const f of fs) maxMag = Math.max(maxMag, Math.hypot(f.Fx, f.Fy));
     for (const lk of movingLinks) for (const ld of lk.loads || []) maxMag = Math.max(maxMag, Math.hypot(ld.Fx, ld.Fy));
     for (const j of massedSliders) for (const ld of j.loads || []) maxMag = Math.max(maxMag, Math.hypot(ld.Fx, ld.Fy));
     if (gravityOn) {
@@ -6172,6 +6345,12 @@
         if (!p) continue;
         const [x, y] = scr(lk.id, p.x, p.y);
         const hovered = hoverFBD && hoverFBD.linkId === lk.id && hoverFBD.jointId === jid;
+        const sj = jmap.get(jid);
+        if (isSlotPin(sj) && bodyOf(jid) === lk.id) {
+          const angles = slotAngles(sj);
+          drawSlotBlocks(x, y, angles, hovered);
+          drawSlotBadges(sj, x, y, angles);
+        }
         if (emphJoint === jid) {
           ctx.strokeStyle = T.accent;
           ctx.lineWidth = 2.5;
@@ -6238,13 +6417,42 @@
       if (effortAt2 >= 0) {
         const crank = lk;
         const torque = driverKind === "clock" ? dynamics.efforts?.[effortAt2]?.value ?? 0 : dynamics.torque;
-        const pivotId = rotationInputPoints(crank, new Map(joints.map((j) => [j.id, j])), { program: driverKind === "clock" })?.pivot;
-        const pv = pivotId && solution.pos[pivotId];
+        const pts2 = rotationInputPoints(crank, new Map(joints.map((j) => [j.id, j])), { program: driverKind === "clock" });
+        const pa = pts2 && solution.pos[pts2.pivot], pb = pts2 && solution.pos[pts2.moving];
+        const pv = pts2?.floating ? pa && pb && { x: (pa.x + pb.x) / 2, y: (pa.y + pb.y) / 2 } : pa;
         if (pv) {
           const [x, y] = scr(lk.id, pv.x, pv.y);
           drawMomentArc(ctx, x, y, 24, torque, T.torqueColor, showValues);
         }
       }
+    }
+    for (const j of freePins) {
+      if (only && only !== j.id) continue;
+      const p = solution.pos[j.id];
+      if (!p) continue;
+      const [x, y] = scr(j.id, p.x, p.y);
+      const hovered = hoverFBD && hoverFBD.linkId === j.id && hoverFBD.jointId === j.id;
+      const angles = slotAngles(j);
+      drawSlotBlocks(x, y, angles, hovered);
+      if (emphJoint === j.id) {
+        ctx.strokeStyle = T.accent;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(x, y, 11, 0, TAU2);
+        ctx.stroke();
+      }
+      ctx.fillStyle = T.jointFill;
+      ctx.strokeStyle = hovered || emphJoint === j.id ? T.accent : T.jointStroke;
+      ctx.lineWidth = hovered || emphJoint === j.id ? 3 : 2.5;
+      ctx.beginPath();
+      ctx.arc(x, y, 6, 0, TAU2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.font = "700 11px ui-monospace,monospace,sans-serif";
+      ctx.fillStyle = T.jointLabel;
+      ctx.fillText(jointNames?.[j.id] ?? j.id, x + 8, y - 8);
+      drawSlotBadges(j, x, y, angles);
+      for (const f of dynamics.pinForces?.[j.id] || []) forceArrowV(x, y, f.Fx, f.Fy, f.input ? T.torqueColor : T.forceOverlay);
     }
     for (const j of joints) {
       if (j.type !== "slider" || !j.ground) continue;
@@ -6285,6 +6493,14 @@
     for (const jid of forced) {
       const r = dynamics.reactions.find((x) => x.kind === "forceT" && x.jointId === jid);
       const p = r && (!only || r.linkId === only) && solution.pos[jid];
+      if (p && offset[r.linkId]) {
+        const [x, y] = scr(r.linkId, p.x, p.y);
+        forceArrowV(x, y, r.Fx, r.Fy, T.torqueColor);
+      }
+    }
+    for (const r of dynamics.reactions) {
+      if (r.kind !== "forceS" || only && r.linkId !== only) continue;
+      const p = solution.pos[r.jointId];
       if (p && offset[r.linkId]) {
         const [x, y] = scr(r.linkId, p.x, p.y);
         forceArrowV(x, y, r.Fx, r.Fy, T.torqueColor);
@@ -6399,14 +6615,14 @@
         return "Add at least 3 joints and 2 links.";
 
       case "no-program":
-        return "Add a programmed input on the Drive step: a supported link angle or a grounded slider.";
+        return "Add a programmed input on the Drive step: a link angle or a slider.";
       case "program-preparing":
         return "Checking programmed motion\u2026";
       case "program-check-failed":
         return "The programmed motion could not be checked. Review the mechanism and its input programs.";
       case "program-input-invalid": {
         if (sol.detail === "datum-missing") return `${input(sol.inputId)}'s readings were measured from a link that is no longer in the mechanism. Remove the input on the Drive step and add it again.`;
-        const why = sol.detail === "no-pivot" ? "has no fixed pin or grounded rail-slider pivot to turn about" : sol.detail === "slotted" ? "rides in a slot, not on a fixed rail" : sol.detail === "not-grounded-slider" ? "is not a grounded slider" : "is no longer in the mechanism";
+        const why = sol.detail === "no-pivot" ? "cannot turn: it is part of the frame or has no second joint" : sol.detail === "no-slot" ? "no longer rides the slot it was programmed along" : sol.detail === "not-grounded-slider" ? "is not a slider on a rail or in a slot" : "is no longer in the mechanism";
         return `${input(sol.inputId)} ${why}, so it cannot be programmed. Remove it on the Drive step.`;
       }
       case "program-input-duplicate":
@@ -6452,7 +6668,8 @@
         }
         const looseSlider = (joints || []).some((j) => j.type === "slider" && !j.ground && !j.slotLink);
         const unlockedSlot = (joints || []).some((j) => j.type === "slider" && !j.ground && j.slotLink && !j.slotAngleLock);
-        return `Under-constrained by ${sol.dof}: the linkage still has free play. Add a link, or ground/convert a joint.` + (looseSlider ? " For a pin riding in another link's slot, assign Pin-in-slot on Topology." : "") + (!looseSlider && unlockedSlot && sol.dof === 1 ? " For a rod that cannot rotate relative to the slider's link (a rod sliding through a pivoted block, constant \u03B3), enable the slider's rotation lock on Topology." : "");
+        const crossPin = (joints || []).some(hasSecondSlot);
+        return `Under-constrained by ${sol.dof}: the linkage still has free play. Add a link, or ground/convert a joint.` + (crossPin ? " A pin in two slots leaves both slotted links free to turn. Drive each one with Program on the Drive step." : "") + (looseSlider ? " For a pin riding in another link's slot, assign Pin-in-slot on Topology." : "") + (!looseSlider && unlockedSlot && sol.dof === 1 ? " For a rod that cannot rotate relative to the slider's link (a rod sliding through a pivoted block, constant \u03B3), enable the slider's rotation lock on Topology." : "");
       }
 
       case "cam-discontinuous": {
@@ -7123,7 +7340,7 @@
   // ============================================================================
   //  APP VERSION
   // ============================================================================
-  var APP_VERSION = true ? "5.9.0" : "dev";
+  var APP_VERSION = true ? "6.0.0" : "dev";
 
   var dlg = null;
   var dialogState = () => dlg;
@@ -8666,7 +8883,7 @@
     dynamicsCycleData.forEach((d, i) => {
       const at = new Map();
       for (const r of d.reactions) {
-        if (!isFrameReaction(r) || r.kind === "forceT" || r.jointId == null) continue;
+        if (!isFrameReaction(r) || r.kind === "forceT" || r.kind === "forceS" || r.jointId == null) continue;
         const a = at.get(r.jointId) || { fx: 0, fy: 0 };
         a.fx += r.Fx;
         a.fy += r.Fy;
@@ -9548,7 +9765,11 @@
     const nums = {};
     const used = Object.values(linkNumbers);
     let n2 = (used.length ? Math.max(...used) : joints.some((j) => j.ground) ? 1 : 0) + 1;
-    for (const j of joints) if (j.type === "slider") nums[j.id] = n2++;
+    for (const j of joints) {
+      if (j.type !== "slider") continue;
+      nums[j.id] = n2++;
+      if (hasSecondSlot(j)) nums[secondBlockKey(j.id)] = n2++;
+    }
     return nums;
   }
   function centerLabel(m, n2) {
@@ -9558,7 +9779,7 @@
   function bodiesOf(joints, links, linkNumbers, sliderNumbers) {
     const jmap = new Map(joints.map((j) => [j.id, j]));
     const bodies = [{ id: FRAME, number: 1, kind: "frame" }];
-    const linkBody = new Map(), blockOf = new Map(), skipped = [];
+    const linkBody = new Map(), blockOf = new Map(), blockOf2 = new Map(), skipped = [];
     for (const lk of links) {
       if (lk.joints.length < 2 || !lk.joints.every((id) => jmap.has(id))) continue;
       if (lk.joints.every((id) => isFixedPin(jmap.get(id)))) {
@@ -9577,10 +9798,15 @@
       const id = "blk:" + j.id;
       blockOf.set(j.id, id);
       bodies.push({ id, number: sliderNumbers[j.id], kind: "block", jointId: j.id });
+      if (slotLine2(j, links)) {
+        const id2 = "blk2:" + j.id;
+        blockOf2.set(j.id, id2);
+        bodies.push({ id: id2, number: sliderNumbers[secondBlockKey(j.id)], kind: "block", jointId: j.id, second: true });
+      }
     }
     bodies.sort((a, b) => a.number - b.number);
     const index = new Map(bodies.map((b, i) => [b.id, i]));
-    return { bodies, index, linkBody, blockOf, skipped, jmap };
+    return { bodies, index, linkBody, blockOf, blockOf2, skipped, jmap };
   }
   function bodyFields(B, joints, links, solution, use = "unit") {
     const { bodies, jmap } = B;
@@ -9617,6 +9843,7 @@
         const j = jmap.get(b.jointId);
         ref = j.id;
         if (j.ground) w = 0;
+        else if (b.second) w = W(j.slotLink2);
         else if (j.slotAngleLock) {
           const car = slotLockCarrier(j, links);
           w = car ? W(car.id) : W(j.slotLink);
@@ -9668,7 +9895,7 @@
     return { x: x / m, y: y / m };
   };
   function primaryCenters(B, joints, links, solution) {
-    const { index, linkBody, blockOf, jmap } = B;
+    const { index, linkBody, blockOf, blockOf2, jmap } = B;
     const pos = solution.pos;
     const prim = new Map(), normals = new Map();
     const set = (a, b, c) => {
@@ -9684,6 +9911,7 @@
       for (const lk of links) if (lk.joints.includes(j.id) && linkBody.has(lk.id)) here.add(linkBody.get(lk.id));
       if (isFixedPin(j)) here.add(FRAME);
       if (blockOf.has(j.id)) here.add(blockOf.get(j.id));
+      if (blockOf2.has(j.id)) here.add(blockOf2.get(j.id));
       const arr = [...here];
       for (let a = 0; a < arr.length; a++) for (let b = a + 1; b < arr.length; b++) set(arr[a], arr[b], { at: { x: p.x, y: p.y }, how: "pin", jointId: j.id });
       if (j.type === "slider" && j.ground && blockOf.has(j.id)) {
@@ -9701,6 +9929,10 @@
             if (car && linkBody.has(car.id)) set(linkBody.get(car.id), slotBody, { dir: n2, how: "slot", jointId: j.id });
           }
         }
+        const sl2 = slotLine2(j, links);
+        const A2 = sl2 && pos[sl2.anchorId], D2 = sl2 && pos[sl2.dirId];
+        if (A2 && D2 && blockOf2.has(j.id))
+          set(blockOf2.get(j.id), linkBody.get(j.slotLink2), { dir: unit(-(D2.y - A2.y), D2.x - A2.x), how: "slot", jointId: j.id });
       }
     }
     const done = new Set();
@@ -9936,6 +10168,10 @@
           const car = slotLockCarrier(j, links);
           if (car && B.linkBody.has(car.id)) push(slotBody, B.linkBody.get(car.id), C, t, { kind: "slot", locked: true, jointId: j.id });
         } else if (B.blockOf.has(j.id)) push(slotBody, B.blockOf.get(j.id), C, t, { kind: "slot", jointId: j.id });
+        const sl2 = slotLine2(j, links);
+        const A2 = sl2 && solution.pos[sl2.anchorId], D2 = sl2 && solution.pos[sl2.dirId];
+        if (A2 && D2 && B.blockOf2.has(j.id))
+          push(B.linkBody.get(j.slotLink2), B.blockOf2.get(j.id), C, unit(D2.x - A2.x, D2.y - A2.y), { kind: "slot", jointId: j.id, slot: 2 });
       }
     }
     for (const ls of ic3.normals.values()) {
@@ -10763,7 +10999,7 @@
           title: dimmedAxes.has(j.id) ? "Set by a dimension. Edit it in the Dimensions table." : void 0,
           on: (v) => setJoints((arr) => arr.map((jj) => jj.id === j.id ? { ...jj, sliderAngle: (parseFloat(v) || 0) * Math.PI / 180 } : jj))
         }
-      )), j.type === "slider" && j.slotLink && React.createElement("div", { style: { fontSize: 11.5, color: T.textMuted, marginTop: 4 } }, "axis rotates with Link ", numbers[j.slotLink] ?? "?", " (set on the Topology step)"));
+      )), j.type === "slider" && j.slotLink && React.createElement("div", { style: { fontSize: 11.5, color: T.textMuted, marginTop: 4 } }, hasSecondSlot(j) ? `rides the slots in Links ${numbers[j.slotLink] ?? "?"} and ${numbers[j.slotLink2] ?? "?"} (set on the Topology step)` : `axis rotates with Link ${numbers[j.slotLink] ?? "?"} (set on the Topology step)`));
     }))), React.createElement(
       HigherPairs,
       {
@@ -11443,7 +11679,7 @@
       const showVw = !!virtualWork?.ok && !sim?.shown;
       const program = driverKind === "clock";
       const inputsNow = program ? solution.program?.inputs || [] : [];
-      const nameIn = (inp) => inp.kind === "rotation" ? `Link ${numbers[inp.linkId] ?? "?"}` : `Slider ${sliderNumbers?.[inp.jointId] ?? "?"}`;
+      const nameIn = (inp) => inp.kind === "rotation" ? `Link ${numbers[inp.linkId] ?? "?"}` : `Slider ${sliderNumbers?.[inp.slot === 2 ? secondBlockKey(inp.jointId) : inp.jointId] ?? "?"}`;
       return React.createElement(React.Fragment, null, program && inputsNow.map((inp, k) => {
         const e = dynamicsNow.efforts?.[k], vw = virtualWork?.efforts?.[k], ce = cyc?.efforts?.[k];
         const torque = inp.kind === "rotation";
@@ -11947,10 +12183,12 @@
       if (!k) return null;
       const isCrank = driverKind === "clock" ? !!solution.program?.inputs.some((i) => i.kind === "rotation" && i.linkId === lk.id) : isRotationDrive(driverKind) && lk.id === crankLink;
       const col = isCrank ? T.accent : T.accentBlue;
-      return React.createElement("div", { key: lk.id, ...focusProps(fx, "link", lk.id), style: { marginBottom: 10, ...offscreenSkip(CARD_H.linkMotion), ...focusRing(fx, "link", lk.id, T) } }, React.createElement("div", { style: { display: "flex", justifyContent: "space-between", marginBottom: 4 } }, React.createElement("span", { style: { color: col, fontWeight: 700, fontSize: 12 } }, "Link ", numbers[lk.id], isCrank ? " (crank)" : ""), React.createElement("span", { style: { color: T.textMuted, fontSize: 10.5 } }, lk.joints.map((id) => jointNames?.[id] ?? id).join("\u2013"))), React.createElement("div", { style: S.specTable }, React.createElement(KinRow, { k: "\u03C9", v: fmt2(k.omega, 2) + " rad/s", col }), React.createElement(KinRow, { k: "\u03B1", v: fmt2(k.alpha, 2) + " rad/s\xB2", col, last: !!sim?.shown || k.jerk == null && solution.jerkIssue !== "cam-acceleration-jump" }), !sim?.shown && (k.jerk != null || solution.jerkIssue === "cam-acceleration-jump") && React.createElement(KinRow, { k: React.createElement(DotOver, null, "\u03B1"), v: k.jerk != null ? fmt2(k.jerk, 2) + " rad/s\xB3" : "unbounded", col, last: true })), isCrank && rangeTable(col));
+      const floatingInput = isCrank && !lk.joints.some((id) => joints.find((j) => j.id === id)?.ground);
+      return React.createElement("div", { key: lk.id, ...focusProps(fx, "link", lk.id), style: { marginBottom: 10, ...offscreenSkip(CARD_H.linkMotion), ...focusRing(fx, "link", lk.id, T) } }, React.createElement("div", { style: { display: "flex", justifyContent: "space-between", marginBottom: 4 } }, React.createElement("span", { style: { color: col, fontWeight: 700, fontSize: 12 } }, "Link ", numbers[lk.id], isCrank ? floatingInput ? " (input)" : " (crank)" : ""), React.createElement("span", { style: { color: T.textMuted, fontSize: 10.5 } }, lk.joints.map((id) => jointNames?.[id] ?? id).join("\u2013"))), React.createElement("div", { style: S.specTable }, React.createElement(KinRow, { k: "\u03C9", v: fmt2(k.omega, 2) + " rad/s", col }), React.createElement(KinRow, { k: "\u03B1", v: fmt2(k.alpha, 2) + " rad/s\xB2", col, last: !!sim?.shown || k.jerk == null && solution.jerkIssue !== "cam-acceleration-jump" }), !sim?.shown && (k.jerk != null || solution.jerkIssue === "cam-acceleration-jump") && React.createElement(KinRow, { k: React.createElement(DotOver, null, "\u03B1"), v: k.jerk != null ? fmt2(k.jerk, 2) + " rad/s\xB3" : "unbounded", col, last: true })), isCrank && rangeTable(col));
     }), solution.sliderKin && joints.filter((j) => solution.sliderKin[j.id]).map((j) => {
       const sk = solution.sliderKin[j.id];
-      return React.createElement("div", { key: j.id, ...focusProps(fx, "joint", j.id), style: { marginBottom: 10, ...offscreenSkip(CARD_H.linkMotion), ...focusRing(fx, "joint", j.id, T) } }, React.createElement("div", { style: { display: "flex", justifyContent: "space-between", marginBottom: 4 } }, React.createElement("span", { style: { color: T.accentBlue, fontWeight: 700, fontSize: 12 } }, "Slider ", sliderNumbers?.[j.id] ?? "?")), React.createElement("div", { style: S.specTable }, React.createElement(KinRow, { k: "slide rate", v: fmt2(sk.slideRate * scaleFactor, 2) + ` ${su}/s`, col: T.accentBlue }), React.createElement(KinRow, { k: "slide accel", v: fmt2(sk.slideAcc * scaleFactor, 2) + ` ${su}/s\xB2`, col: T.accentBlue }), React.createElement(KinRow, { k: "coriolis", v: fmt2((sk.coriolis || 0) * scaleFactor, 2) + ` ${su}/s\xB2`, col: T.accentBlue, last: sk.slideJerk == null || !!sim?.shown }), sk.slideJerk != null && !sim?.shown && React.createElement(KinRow, { k: "slide jerk", v: fmt2(sk.slideJerk * scaleFactor, 2) + ` ${su}/s\xB3`, col: T.accentBlue, last: true })), j.id === driverPosJointId && rangeTable(T.accentBlue));
+      const second = sk.second && sliderNumbers?.[secondBlockKey(j.id)] != null ? sk.second : null;
+      return React.createElement("div", { key: j.id, ...focusProps(fx, "joint", j.id), style: { marginBottom: 10, ...offscreenSkip(CARD_H.linkMotion), ...focusRing(fx, "joint", j.id, T) } }, React.createElement("div", { style: { display: "flex", justifyContent: "space-between", marginBottom: 4 } }, React.createElement("span", { style: { color: T.accentBlue, fontWeight: 700, fontSize: 12 } }, "Slider ", sliderNumbers?.[j.id] ?? "?")), React.createElement("div", { style: S.specTable }, React.createElement(KinRow, { k: "slide rate", v: fmt2(sk.slideRate * scaleFactor, 2) + ` ${su}/s`, col: T.accentBlue }), React.createElement(KinRow, { k: "slide accel", v: fmt2(sk.slideAcc * scaleFactor, 2) + ` ${su}/s\xB2`, col: T.accentBlue }), React.createElement(KinRow, { k: "coriolis", v: fmt2((sk.coriolis || 0) * scaleFactor, 2) + ` ${su}/s\xB2`, col: T.accentBlue, last: sk.slideJerk == null || !!sim?.shown }), sk.slideJerk != null && !sim?.shown && React.createElement(KinRow, { k: "slide jerk", v: fmt2(sk.slideJerk * scaleFactor, 2) + ` ${su}/s\xB3`, col: T.accentBlue, last: true })), j.id === driverPosJointId && rangeTable(T.accentBlue), second && React.createElement(React.Fragment, null, React.createElement("div", { style: { display: "flex", justifyContent: "space-between", margin: "10px 0 4px" } }, React.createElement("span", { style: { color: T.accentBlue, fontWeight: 700, fontSize: 12 } }, "Slider ", sliderNumbers[secondBlockKey(j.id)])), React.createElement("div", { style: S.specTable }, React.createElement(KinRow, { k: "slide rate", v: fmt2(second.slideRate * scaleFactor, 2) + ` ${su}/s`, col: T.accentBlue }), React.createElement(KinRow, { k: "slide accel", v: fmt2(second.slideAcc * scaleFactor, 2) + ` ${su}/s\xB2`, col: T.accentBlue }), React.createElement(KinRow, { k: "coriolis", v: fmt2((second.coriolis || 0) * scaleFactor, 2) + ` ${su}/s\xB2`, col: T.accentBlue, last: true }))));
     }), React.createElement(
       CenterSections,
       {
@@ -13430,7 +13668,7 @@
     });
     const q0 = q.slice();
     const xi = (id) => 2 * idx.get(id), yi = (id) => 2 * idx.get(id) + 1;
-    const wrapPi3 = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+    const wrapPi4 = (a) => Math.atan2(Math.sin(a), Math.cos(a));
     const Wc = 1e6, Ws = 1;
     const Wp = 100;
     const RAD = Math.PI / 180;
@@ -13482,11 +13720,11 @@
         g.push([yi(d.a), -1], [yi(d.b), 1]);
       } else if (d.type === "angle" || d.type === "anglev") {
         const l = dir(d.a, d.b), ref = d.type === "anglev" ? Math.PI / 2 : 0;
-        r = wrapPi3(l.ang - ref - d.value * RAD);
+        r = wrapPi4(l.ang - ref - d.value * RAD);
         g.push(...l.g);
       } else if (d.type === "angle2") {
         const l1 = dir(d.a, d.b), l2 = d.d ? dir(d.c, d.d) : dir(d.a, d.c);
-        r = wrapPi3(l2.ang - l1.ang - d.value * RAD);
+        r = wrapPi4(l2.ang - l1.ang - d.value * RAD);
         g.push(...l2.g, ...l1.g.map(([i, v]) => [i, -v]));
       }
       return { r, g };
@@ -13538,7 +13776,7 @@
     const out = joints.map((j, i) => {
       const o = { ...j, x: round(q[2 * i]), y: round(q[2 * i + 1]) };
       const a = ai.has(j.id) ? q[ai.get(j.id)] : null;
-      if (a != null && Math.abs(a - (j.sliderAngle || 0)) > 1e-12) o.sliderAngle = wrapPi3(a);
+      if (a != null && Math.abs(a - (j.sliderAngle || 0)) > 1e-12) o.sliderAngle = wrapPi4(a);
       return o;
     });
     return opts.settle ? out : solveSketch(out, dims, sf, { fixed, settle: true });
@@ -13611,6 +13849,9 @@
         const sl = slotLine(j, links);
         if (sl && jmap.has(sl.anchorId) && jmap.has(sl.dirId))
           cons.push({ type: "slot", id: j.id, anchor: sl.anchorId, dir: sl.dirId });
+        const sl2 = slotLine2(j, links);
+        if (sl2 && jmap.has(sl2.anchorId) && jmap.has(sl2.dirId))
+          cons.push({ type: "slot", id: j.id, anchor: sl2.anchorId, dir: sl2.dirId, which: 2 });
         if (sl && j.slotAngleLock) {
           const carrier = slotLockCarrier(j, links);
           if (carrier && jmap.has(carrier.joints[0]) && jmap.has(carrier.joints[1])) {
@@ -13711,12 +13952,12 @@
     const isFrame = (lk) => lk.joints.every((id) => isFixedPin2(jmap.get(id)));
     const moving = links.filter((lk) => whole(lk) && !isFrame(lk));
     const ground = joints.some((j) => j.ground) ? 1 : 0;
-    const n2 = ground + moving.length + joints.filter((j) => j.type === "slider").length;
+    const n2 = ground + moving.length + joints.filter((j) => j.type === "slider").length + joints.filter((j) => slotLine2(j, links)).length;
     let j1 = 0;
     for (const j of joints) {
       const on = moving.filter((lk) => lk.joints.includes(j.id)).length;
       if (j.type === "slider") {
-        j1 += on + (j.ground || j.slotLink ? 1 : 0);
+        j1 += on + (j.ground || j.slotLink ? 1 : 0) + (slotLine2(j, links) ? 2 : 0);
       } else {
         const bodies = on + (isFixedPin2(j) ? 1 : 0);
         if (bodies >= 2) j1 += bodies - 1;
@@ -13794,9 +14035,9 @@
     if (reason === "no-crank") return "missing";
     if (reason === "no-driver-pivot") return "no-pivot";
     if (reason === "no-driver-origin") return "no-origin";
+    if (reason === "no-driver-slot") return "no-slot";
     const j = jmap.get(inp.jointId);
     if (!j) return "missing";
-    if (j.type === "slider" && j.slotLink) return "slotted";
     return "not-grounded-slider";
   }
   function solveMechanism(joints, links, driver, guess, refPose = guess) {
@@ -13816,8 +14057,16 @@
       const { pivot, moving } = points;
       return { row: { type: "driver", pivot, moving, target, r1, r2, r3 } };
     };
-    const translationRow = (jointId, origin, target, r1, r2, r3) => {
+    const translationRow = (jointId, origin, target, r1, r2, r3, { program = false, slot = 1 } = {}) => {
       const dj = jmap.get(jointId);
+      if (dj && dj.type === "slider" && !dj.ground && program) {
+        const sl = slotInputLine(dj, links, slot);
+        if (!sl || !jmap.has(sl.anchorId) || !jmap.has(sl.dirId)) return { reason: "no-driver-slot" };
+        const a = jmap.get(sl.anchorId), d = jmap.get(sl.dirId);
+        const L = Math.hypot(d.x - a.x, d.y - a.y);
+        if (!(L > 1e-12)) return { reason: "no-driver-slot" };
+        return { row: { type: "driveS", id: dj.id, anchor: sl.anchorId, dir: sl.dirId, L, target, r1, r2, r3 } };
+      }
       if (!dj || dj.type !== "slider" || !dj.ground) return { reason: "no-driver-slider" };
       if (!origin || !Number.isFinite(origin.x) || !Number.isFinite(origin.y)) return { reason: "no-driver-origin" };
       return { row: { type: "driveT", id: dj.id, phi: dj.sliderAngle || 0, x0: origin.x, y0: origin.y, target, r1, r2, r3 } };
@@ -13836,10 +14085,10 @@
     } else if (driver.kind === "clock") {
       const seen = new Set();
       for (const inp of driver.inputs || []) {
-        const key = inp.kind === "rotation" ? "link:" + inp.linkId : "joint:" + inp.jointId;
+        const key = programInputKey(inp);
         if (seen.has(key)) return { ok: false, reason: "program-input-duplicate", inputId: inp.id };
         seen.add(key);
-        const r = inp.kind === "rotation" ? rotationRow(inp.linkId, inp.value, inp.rate, inp.acc, inp.jerk, true) : inp.kind === "translation" ? translationRow(inp.jointId, inp.origin, inp.value, inp.rate, inp.acc, inp.jerk) : { reason: "kind" };
+        const r = inp.kind === "rotation" ? rotationRow(inp.linkId, inp.value, inp.rate, inp.acc, inp.jerk, true) : inp.kind === "translation" ? translationRow(inp.jointId, inp.origin, inp.value, inp.rate, inp.acc, inp.jerk, { program: true, slot: inp.slot }) : { reason: "kind" };
         if (!r.row) return { ok: false, reason: "program-input-invalid", inputId: inp.id, detail: programInputIssue(inp, jmap, r.reason) };
         r.row.inputId = inp.id;
         cons.push(r.row);
@@ -13876,6 +14125,11 @@
         const dx2 = PX(q2, c.moving) - PX(q2, c.pivot), dy2 = PY(q2, c.moving) - PY(q2, c.pivot);
         const d = Math.atan2(dy2, dx2) - c.target;
         return Math.atan2(Math.sin(d), Math.cos(d));
+      }
+      if (c.type === "driveS") {
+        const ux = PX(q2, c.id) - PX(q2, c.anchor), uy = PY(q2, c.id) - PY(q2, c.anchor);
+        const vx = PX(q2, c.dir) - PX(q2, c.anchor), vy = PY(q2, c.dir) - PY(q2, c.anchor);
+        return (ux * vx + uy * vy) / c.L - c.target;
       }
       if (c.type === "gear") {
         const dxA = PX(q2, c.movingA) - PX(q2, c.pivotA), dyA = PY(q2, c.movingA) - PY(q2, c.pivotA);
@@ -13939,6 +14193,12 @@
           const L2 = dx * dx + dy * dy || 1e-12;
           add2(c.moving, -dy / L2, dx / L2);
           add2(c.pivot, dy / L2, -dx / L2);
+        } else if (c.type === "driveS") {
+          const ux = PX(q2, c.id) - PX(q2, c.anchor), uy = PY(q2, c.id) - PY(q2, c.anchor);
+          const vx = PX(q2, c.dir) - PX(q2, c.anchor), vy = PY(q2, c.dir) - PY(q2, c.anchor);
+          add2(c.id, vx / c.L, vy / c.L);
+          add2(c.dir, ux / c.L, uy / c.L);
+          add2(c.anchor, -(ux + vx) / c.L, -(uy + vy) / c.L);
         } else if (c.type === "gear") {
           const dxA = PX(q2, c.movingA) - PX(q2, c.pivotA), dyA = PY(q2, c.movingA) - PY(q2, c.pivotA);
           const L2A = dxA * dxA + dyA * dyA || 1e-12;
@@ -13980,7 +14240,7 @@
     const rowScale = cons.map((c) => {
       if (c.type === "rigid") return c.L * c.L || L2ref;
       if (c.type === "slot" || c.type === "lock") return L2ref;
-      if (c.type === "carry" || c.type === "line" || c.type === "driveT") return Lref;
+      if (c.type === "carry" || c.type === "line" || c.type === "driveT" || c.type === "driveS") return Lref;
       if (c.type === "cam") return c.kind === "translating" ? Lref : 1;
       return 1;
     });
@@ -13999,7 +14259,7 @@
     }
     if (!ok) ok = norm2(residual(q)) < TOL_ACCEPT;
     if (!ok) return { ok: false, reason: "no-assemble" };
-    const isInputRow = (c) => c.type === "driver" || c.type === "driveT";
+    const isInputRow = (c) => c.type === "driver" || c.type === "driveT" || c.type === "driveS";
     const JF = luFactor(jac(q), cons.length);
     const qd = JF && luSolve(JF, cons.map((c) => isInputRow(c) ? c.r1 : 0));
     if (!qd) return { ok: false, reason: "toggle" };
@@ -14021,6 +14281,11 @@
       if (c.type === "rigid") {
         const dvx = VX(c.a) - VX(c.b), dvy = VY(c.a) - VY(c.b);
         return -2 * (dvx * dvx + dvy * dvy);
+      }
+      if (c.type === "driveS") {
+        const Ux = VX(c.id) - VX(c.anchor), Uy = VY(c.id) - VY(c.anchor);
+        const Vx = VX(c.dir) - VX(c.anchor), Vy = VY(c.dir) - VY(c.anchor);
+        return c.r2 - 2 * (Ux * Vx + Uy * Vy) / c.L;
       }
       if (isInputRow(c)) return c.r2;
       if (c.type === "slot") {
@@ -14063,6 +14328,13 @@
         }
         if (c.type === "driver") return c.r3 ? c.r3 - curl(c.pivot, c.moving) : -curl(c.pivot, c.moving);
         if (c.type === "driveT") return c.r3;
+        if (c.type === "driveS") {
+          const Udx = VX(c.id) - VX(c.anchor), Udy = VY(c.id) - VY(c.anchor);
+          const Uax = AX(c.id) - AX(c.anchor), Uay = AY(c.id) - AY(c.anchor);
+          const Vdx = VX(c.dir) - VX(c.anchor), Vdy = VY(c.dir) - VY(c.anchor);
+          const Vax = AX(c.dir) - AX(c.anchor), Vay = AY(c.dir) - AY(c.anchor);
+          return c.r3 - 3 * (Uax * Vdx + Uay * Vdy + Udx * Vax + Udy * Vay) / c.L;
+        }
         if (c.type === "gear") return -curl(c.pivotA, c.movingA) - c.s * c.ratio * curl(c.pivotB, c.movingB);
         if (c.type === "slot" || c.type === "lock") {
           const [ua, ub] = c.type === "slot" ? [c.anchor, c.id] : [c.a1, c.a2];
@@ -14141,22 +14413,27 @@
           coriolis: 0
         };
       } else if (j.type === "slider" && !j.ground && j.slotLink) {
-        const sl = slotLine(j, links);
-        const aId = sl?.anchorId, bId = sl?.dirId;
-        if (sl && jmap.has(aId) && jmap.has(bId)) {
+        const slotKin = (sl, slotLinkId) => {
+          const aId = sl?.anchorId, bId = sl?.dirId;
+          if (!sl || !jmap.has(aId) || !jmap.has(bId)) return null;
           const phi = Math.atan2(PY(q, bId) - PY(q, aId), PX(q, bId) - PX(q, aId));
           const rvx = VX(j.id) - VX(aId), rvy = VY(j.id) - VY(aId);
           const rax = AX(j.id) - AX(aId), ray = AY(j.id) - AY(aId);
           const slideRate = rvx * Math.cos(phi) + rvy * Math.sin(phi);
-          const omega = linkKin[j.slotLink] ? linkKin[j.slotLink].omega : 0;
+          const omega = linkKin[slotLinkId] ? linkKin[slotLinkId].omega : 0;
           const slide = (PX(q, j.id) - PX(q, aId)) * Math.cos(phi) + (PY(q, j.id) - PY(q, aId)) * Math.sin(phi);
-          sliderKin[j.id] = {
+          return {
             slideRate,
             slideAcc: rax * Math.cos(phi) + ray * Math.sin(phi) + omega * omega * slide,
             slideRate1: qd1 ? (VX1(j.id) - VX1(aId)) * Math.cos(phi) + (VY1(j.id) - VY1(aId)) * Math.sin(phi) : null,
             rotating: true,
             coriolis: 2 * Math.abs(omega * slideRate)
           };
+        };
+        const k1 = slotKin(slotLine(j, links), j.slotLink);
+        if (k1) {
+          const k2 = slotKin(slotLine2(j, links), j.slotLink2);
+          sliderKin[j.id] = k2 ? { ...k1, second: k2 } : k1;
         }
       }
     }
@@ -14649,14 +14926,14 @@
   // ============================================================================
   //  DRIVER-AGNOSTIC CONTINUATION HELPERS
   // ============================================================================
-  function buildDriverRef(joints, links, driverKind, crankLink, driverJoint, { program = false } = {}) {
+  function buildDriverRef(joints, links, driverKind, crankLink, driverJoint, { program = false, slot = 1 } = {}) {
     const jmap = new Map(joints.map((j) => [j.id, j]));
     if (driverKind === "rotation") {
       const crank = links.find((l) => l.id === crankLink);
       if (!crank) return null;
       const points = rotationInputPoints(crank, jmap, { program });
       if (!points) return null;
-      const { pivot: pivotId, moving: movingId } = points;
+      const { pivot: pivotId, moving: movingId, floating = false } = points;
       const pivot = jmap.get(pivotId), moving = jmap.get(movingId);
       const a = Math.atan2(moving.y - pivot.y, moving.x - pivot.x);
       return {
@@ -14665,14 +14942,32 @@
         movingId,
         pivot,
         pivotId,
-        movingPivot: pivot.type === "slider",
+        floating,
+        movingPivot: floating || pivot.type === "slider",
         crankL: Math.hypot(moving.x - pivot.x, moving.y - pivot.y),
         home: a < 0 ? a + TAU2 : a
       };
     }
     if (driverKind === "translation") {
       const dj = jmap.get(driverJoint);
-      if (!dj || dj.type !== "slider" || !dj.ground) return null;
+      if (!dj || dj.type !== "slider") return null;
+      if (!dj.ground) {
+        const sl = program ? slotInputLine(dj, links, slot) : null;
+        if (!sl) return null;
+        const a = jmap.get(sl.anchorId), d = jmap.get(sl.dirId);
+        const L = Math.hypot(d.x - a.x, d.y - a.y);
+        if (!(L > 1e-12)) return null;
+        return {
+          kind: "translation",
+          jointId: dj.id,
+          slot: slot === 2 ? 2 : 1,
+          slotted: true,
+          anchorId: sl.anchorId,
+          dirId: sl.dirId,
+          slotLinkId: sl.link.id,
+          home: ((dj.x - a.x) * (d.x - a.x) + (dj.y - a.y) * (d.y - a.y)) / L
+        };
+      }
       const phi = dj.sliderAngle || 0;
       const datum = sliderDatum(joints, links, dj.id, crankLink) ?? { x: dj.x, y: dj.y, pivot: null, phi };
       return {
@@ -14919,7 +15214,7 @@
     const guess = Object.assign({}, warmPos);
     const values = inputs.map((inp) => inp.at(t, timeSide));
     inputs.forEach(({ ref }, k) => {
-      if (!isRotationDrive(ref.kind)) {
+      if (!isRotationDrive(ref.kind) && !ref.slotted) {
         guess[ref.jointId] = { x: ref.datum.x + values[k].value * Math.cos(ref.phi), y: ref.datum.y + values[k].value * Math.sin(ref.phi) };
       }
     });
@@ -14930,8 +15225,16 @@
         guess[ref.movingId] = { x: pivot.x + ref.crankL * Math.cos(p.value), y: pivot.y + ref.crankL * Math.sin(p.value) };
         return { id: inp.id, kind: "rotation", linkId: ref.linkId, value: p.value, rate: p.rate, acc: p.acc, jerk: p.jerk };
       }
+      if (ref.slotted) return { id: inp.id, kind: "translation", jointId: ref.jointId, slot: ref.slot, value: p.value, rate: p.rate, acc: p.acc, jerk: p.jerk };
       guess[ref.jointId] = { x: ref.datum.x + p.value * Math.cos(ref.phi), y: ref.datum.y + p.value * Math.sin(ref.phi) };
       return { id: inp.id, kind: "translation", jointId: ref.jointId, origin: ref.datum, value: p.value, rate: p.rate, acc: p.acc, jerk: p.jerk };
+    });
+    inputs.forEach(({ ref }, k) => {
+      if (isRotationDrive(ref.kind) || !ref.slotted) return;
+      const a = guess[ref.anchorId], d = guess[ref.dirId];
+      if (!a || !d) return;
+      const L = Math.hypot(d.x - a.x, d.y - a.y) || 1, s = values[k].value;
+      guess[ref.jointId] = { x: a.x + s * (d.x - a.x) / L, y: a.y + s * (d.y - a.y) / L };
     });
     return solveMechanism(joints, links, { kind: "clock", t, inputs: rows }, guess, refPose);
   }
@@ -16181,13 +16484,13 @@ ${+span.toPrecision(4)}, 0`;
     return {
       id,
       kind: c.kind,
-      ...c.kind === "rotation" ? { linkId: c.linkId } : { jointId: c.jointId, datumLinkId: c.datumLinkId ?? null },
+      ...c.kind === "rotation" ? { linkId: c.linkId } : { jointId: c.jointId, datumLinkId: c.datumLinkId ?? null, ...c.slot === 2 ? { slot: 2 } : {} },
       ...holdProgram(+c.home.toFixed(6), period)
     };
   }
-  function ProgramInputs({ programs, setPrograms, clock, setClock, clockT = null, setClockT = null, candidates, mob, nameOf, editingId, onEdit, startIssue, onStartFromDrawn, S }) {
+  function ProgramInputs({ programs, setPrograms, clock, setClock, clockT = null, setClockT = null, candidates, mob, nameOf, detailOf = () => null, editingId, onEdit, startIssue, onStartFromDrawn, S }) {
     const T = useTheme(), fx = useFocusLink();
-    const used = new Set(programs.map((p) => p.kind === "rotation" ? `link:${p.linkId}` : `joint:${p.jointId}`));
+    const used = new Set(programs.map(programInputKey));
     const free = candidates.filter((c) => !used.has(c.key));
     const lights = (c) => c.kind === "rotation" ? focusProps(fx, "link", c.linkId) : focusProps(fx, "joint", c.jointId);
     const add2 = (c) => {
@@ -16223,7 +16526,7 @@ ${+span.toPrecision(4)}, 0`;
           background: T.panel
         }
       },
-      React.createElement("div", { style: { minWidth: 0, overflowWrap: "anywhere" } }, React.createElement("div", { style: { fontSize: 10.5, color: T.textMuted } }, "Input ", i + 1, " of ", Math.max(mob, programs.length)), React.createElement("div", { style: { fontSize: 12.5, color: T.text, fontWeight: 600 } }, nameOf(p))),
+      React.createElement("div", { style: { minWidth: 0, overflowWrap: "anywhere" } }, React.createElement("div", { style: { fontSize: 10.5, color: T.textMuted } }, "Input ", i + 1, " of ", Math.max(mob, programs.length)), React.createElement("div", { style: { fontSize: 12.5, color: T.text, fontWeight: 600 } }, nameOf(p)), detailOf(p) && React.createElement("div", { style: { fontSize: 10.5, color: T.textMuted } }, detailOf(p))),
       React.createElement(
         "button",
         {
@@ -16246,7 +16549,7 @@ ${+span.toPrecision(4)}, 0`;
         },
         "Edit motion"
       )
-    )), !programs.length && React.createElement("div", { style: { fontSize: 11.5, color: T.textMuted } }, "No inputs yet. This mechanism takes ", mob, ". Add a link angle or a grounded slider below. Hovering a button highlights it on the canvas.")), free.length > 0 && React.createElement(React.Fragment, null, React.createElement("div", { style: { fontSize: 11.5, color: T.textSub, marginBottom: 4 } }, "Add an input"), React.createElement("div", { style: { display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 14 } }, free.map((c) => React.createElement(
+    )), !programs.length && React.createElement("div", { style: { fontSize: 11.5, color: T.textMuted } }, "No inputs yet. This mechanism takes ", mob, ". Add a link angle or a slider below. Hovering a button highlights it on the canvas.")), free.length > 0 && React.createElement(React.Fragment, null, React.createElement("div", { style: { fontSize: 11.5, color: T.textSub, marginBottom: 4 } }, "Add an input"), React.createElement("div", { style: { display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 14 } }, free.map((c) => React.createElement(
       "button",
       {
         key: c.key,
@@ -16254,11 +16557,11 @@ ${+span.toPrecision(4)}, 0`;
         style: { padding: "4px 9px", fontSize: 11.5 },
         onClick: () => add2(c),
         ...lights(c),
-        title: c.kind === "rotation" ? "Program this link's angle from the horizontal over time" : "Program this slider's position over time"
+        title: c.kind === "rotation" ? "Program this link's angle from the horizontal over time" : detailOf(c) ? `Program this slider's travel over time. ${detailOf(c)}.` : "Program this slider's position over time"
       },
       "+ ",
       c.name
-    )))), !free.length && !programs.length && React.createElement("div", { style: { fontSize: 11.5, color: T.textMuted, marginBottom: 14 } }, "No link has a fixed pin or grounded rail-slider pivot, and no slider is grounded on a rail. Ground one on Topology first."), startIssue && React.createElement("div", { style: { marginBottom: 14 } }, React.createElement("div", { style: { ...S.hint, color: T.poiColor, marginBottom: 6 } }, startIssue), React.createElement(
+    )))), !free.length && !programs.length && React.createElement("div", { style: { fontSize: 11.5, color: T.textMuted, marginBottom: 14 } }, "Nothing can be programmed yet. Add a link or a slider on Topology first."), startIssue && React.createElement("div", { style: { marginBottom: 14 } }, React.createElement("div", { style: { ...S.hint, color: T.poiColor, marginBottom: 6 } }, startIssue), React.createElement(
       "button",
       {
         className: "btn",
@@ -16404,7 +16707,7 @@ ${+span.toPrecision(4)}, 0`;
   function pickMap(joints, links, inputs, walk, T) {
     const seed = mapSeed(joints, links, inputs, walk);
     if (!seed) return null;
-    const sig = inputs.map((i) => `${i.id}:${i.kind}:${i.linkId ?? i.jointId}:${i.datumLinkId ?? ""}`).join("|");
+    const sig = inputs.map((i) => `${i.id}:${programInputKey(i)}:${i.datumLinkId ?? ""}`).join("|");
     const opts = { seeds: seed.drawn ? [seed.values] : [] };
     const axes = reachAxes(joints, inputs, T, opts);
     const c = mapCache;
@@ -16603,6 +16906,7 @@ ${+span.toPrecision(4)}, 0`;
       if (p.kind !== "rotation" && p.kind !== "translation") return fail2(`${where} must drive a rotation or translation.`);
       if (!documentId(p.kind === "rotation" ? p.linkId : p.jointId)) return fail2(`${where} needs an input link or slider ID.`);
       if (p.kind === "translation" && p.datumLinkId != null && !documentId(p.datumLinkId)) return fail2(`${where} has an invalid slider datum link ID.`);
+      if (p.slot !== void 0 && (p.kind !== "translation" || p.slot !== 1 && p.slot !== 2)) return fail2(`${where} has an invalid slot number.`);
       const issue = programStructureIssue(p);
       if (issue) return fail2(`${where}: ${issue.message}`);
       const last = p.knots.length - 1;
@@ -18226,6 +18530,173 @@ ${+span.toPrecision(4)}, 0`;
       clockT: 0
     })
   });
+  BASE.push({
+    name: "Crossed slotted links tracing a figure eight",
+    summary: "Drive two slotted links with their own programs and trace the pin that rides both slots.",
+    blurb: "Two slotted links turn about the fixed pivots O\u2082 and O\u2083, and one pin C rides in both slots. C is two slider blocks pinned together, so it always sits where the two slot lines cross. The mechanism has two degrees of freedom, so links 2 and 3 each follow their own motion program. Link 3 swings twice for each swing of link 2, and C traces a figure eight. To build one yourself, pick both links for the pin under Pin-in-slot on Topology.",
+    traceJoints: ["J5"],
+    data: presetDoc({
+      joints: [
+        { id: "J1", type: "pin", ground: true, x: 0, y: 70 },
+
+        { id: "J2", type: "pin", ground: false, x: 0, y: -30 },
+
+        { id: "J3", type: "pin", ground: true, x: -80, y: 0 },
+
+        { id: "J4", type: "pin", ground: false, x: 40, y: 0 },
+
+        {
+          id: "J5",
+          type: "slider",
+          ground: false,
+          x: 0,
+          y: 0,
+          sliderAngle: 0,
+          slotLink: "L1",
+          slotAnchor: "J1",
+          slotDir: "J2",
+          slotLink2: "L2",
+          slotAnchor2: "J3",
+          slotDir2: "J4"
+        }
+      ],
+
+      links: [
+        { id: "L1", joints: ["J1", "J2"], mass: 0.2, Icg: 1667e-7, cgU: 0.5, cgV: 0 },
+        { id: "L2", joints: ["J3", "J4"], mass: 0.24, Icg: 288e-6, cgU: 0.5, cgV: 0 }
+      ],
+      unitLabel: "mm",
+      lengthUnit: "mm",
+      groundLink: null,
+      crankLink: "L1",
+      driveMode: "program",
+      programs: [
+        {
+          id: "P1",
+          kind: "rotation",
+          linkId: "L1",
+          knots: [[0, -90], [0.5, -70], [1, -90], [1.5, -110], [2, -90]],
+          types: ["spline", "spline", "spline", "spline"],
+          ends: "periodic"
+        },
+        {
+          id: "P2",
+          kind: "rotation",
+          linkId: "L2",
+          knots: [[0, 0], [0.25, 12], [0.5, 0], [0.75, -12], [1, 0], [1.25, 12], [1.5, 0], [1.75, -12], [2, 0]],
+          types: ["spline", "spline", "spline", "spline", "spline", "spline", "spline", "spline"],
+          ends: "periodic"
+        }
+      ],
+      clock: { T: 2, cycle: true },
+      clockT: 0,
+      showFullPath: true
+    })
+  });
+  BASE.push({
+    name: "Five-bar driven by its two floating links",
+    summary: "Program the angles of two links that touch no fixed pivot, and trace the joint between them.",
+    blurb: "A five-bar linkage has two degrees of freedom, so it takes two inputs. Here the inputs are links 3 and 4, which touch no fixed pivot. Each program sets its link's angle from the horizontal. The two swing 12\xB0 each way, a quarter period apart, and C traces a closed oval. A floating link has no motor joint, so its input torque on the Forces tab is a couple braced against the frame. Any moving link can be an input on the Drive step.",
+    traceJoints: ["J4"],
+    data: presetDoc({
+      joints: [
+        { id: "J1", type: "pin", ground: true, x: 0, y: 0 },
+
+        { id: "J2", type: "pin", ground: false, x: -26.02, y: 31.99 },
+
+        { id: "J3", type: "pin", ground: false, x: 61.63, y: 41.2 },
+
+        { id: "J4", type: "pin", ground: false, x: 14.7, y: 66.15 },
+
+        { id: "J5", type: "pin", ground: true, x: 60, y: 0 }
+
+      ],
+
+      links: [
+        { id: "L1", joints: ["J1", "J2"], mass: 0.1, Icg: 1417e-8, cgU: 0.5, cgV: 0 },
+        { id: "L2", joints: ["J2", "J4"], mass: 0.12, Icg: 2825e-8, cgU: 0.5, cgV: 0 },
+        { id: "L3", joints: ["J4", "J3"], mass: 0.12, Icg: 2825e-8, cgU: 0.5, cgV: 0 },
+        { id: "L4", joints: ["J3", "J5"], mass: 0.1, Icg: 1417e-8, cgU: 0.5, cgV: 0 }
+      ],
+      unitLabel: "mm",
+      lengthUnit: "mm",
+      groundLink: null,
+      crankLink: "L1",
+      driveMode: "program",
+      programs: [
+        {
+          id: "P1",
+          kind: "rotation",
+          linkId: "L2",
+          knots: [[0, 40], [0.25, 48.485], [0.5, 52], [0.75, 48.485], [1, 40], [1.25, 31.515], [1.5, 28], [1.75, 31.515], [2, 40]],
+          types: ["spline", "spline", "spline", "spline", "spline", "spline", "spline", "spline"],
+          ends: "periodic"
+        },
+        {
+          id: "P2",
+          kind: "rotation",
+          linkId: "L3",
+          knots: [[0, -28], [0.25, -31.515], [0.5, -40], [0.75, -48.485], [1, -52], [1.25, -48.485], [1.5, -40], [1.75, -31.515], [2, -28]],
+          types: ["spline", "spline", "spline", "spline", "spline", "spline", "spline", "spline"],
+          ends: "periodic"
+        }
+      ],
+      clock: { T: 2, cycle: true },
+      clockT: 0,
+      showFullPath: true
+    })
+  });
+  BASE.push({
+    name: "Lever raised by a hydraulic cylinder",
+    summary: "Program a cylinder's stroke, a slide along a turning slot, and read the force it needs.",
+    blurb: "A hydraulic cylinder lifts a lever. The cylinder is link 3, turning about O\u2083, and its rod end A rides in it like a pin in a slot. The input is A's slide along the cylinder from O\u2083, the cylinder's pin-to-pin length: it extends from 1.0 m to 1.4 m, holds, and retracts. The lever lifts a 1 kN payload at B. The Forces tab reads the cylinder force, which acts on the lever at A and back on the cylinder. Any slider in a moving slot can be an input on the Drive step.",
+    traceJoints: ["J4"],
+    data: presetDoc({
+      unitLabel: "m",
+      lengthUnit: "m",
+      gravityOn: true,
+      joints: [
+        { id: "J1", type: "pin", ground: true, x: 0, y: 0 },
+
+        { id: "J2", type: "slider", ground: false, x: 0.9, y: 0, slotLink: "L2", slotAnchor: "J3", slotDir: "J5" },
+        { id: "J3", type: "pin", ground: true, x: 0.3, y: -0.8 },
+
+        { id: "J4", type: "pin", ground: false, x: 2, y: 0 },
+
+        { id: "J5", type: "pin", ground: false, construction: true, x: 1.32, y: 0.56 }
+      ],
+
+      links: [
+        {
+          id: "L1",
+          joints: ["J1", "J2", "J4"],
+          mass: 30,
+          Icg: 10,
+          cgU: 1.111111,
+          cgV: 0,
+          loads: [{ id: "F1", Fx: 0, Fy: -1e3, u: 2.222222, v: 0 }]
+        },
+        { id: "L2", joints: ["J3", "J5"], mass: 12, Icg: 2.89, cgU: 0.235294, cgV: 0 }
+      ],
+      groundLink: null,
+      crankLink: "L1",
+      driveMode: "program",
+      programs: [
+        {
+          id: "P1",
+          kind: "translation",
+          jointId: "J2",
+          datumLinkId: null,
+          knots: [[0, 1], [1.5, 1.4], [2.5, 1.4], [4, 1], [5, 1]],
+          types: ["cycloidal", "cycloidal", "cycloidal", "cycloidal"],
+          ends: "periodic"
+        }
+      ],
+      clock: { T: 5, cycle: true },
+      clockT: 0,
+      showFullPath: true
+    })
+  });
   var GROUPS = [
     ["Linkages", [
       "Four-bar (crank-rocker) with coupler point",
@@ -18260,7 +18731,10 @@ ${+span.toPrecision(4)}, 0`;
     ]],
     ["Programmed inputs", [
       "Four-bar with a crank that speeds up and slows down",
-      "Two-input chain: crank and slider programmed"
+      "Two-input chain: crank and slider programmed",
+      "Crossed slotted links tracing a figure eight",
+      "Five-bar driven by its two floating links",
+      "Lever raised by a hydraulic cylinder"
     ]]
   ];
   var placed = new Set(GROUPS.flatMap(([, names2]) => names2));
@@ -19685,6 +20159,8 @@ ${+span.toPrecision(4)}, 0`;
     for (const id in s0.sliderKin || {}) {
       const a = s0.sliderKin[id], b = s1.sliderKin[id];
       sliderKin[id] = { ...a, slideAcc: a.slideAcc + xdd * (b.slideAcc - a.slideAcc) };
+      if (a.second && b?.second)
+        sliderKin[id].second = { ...a.second, slideAcc: a.second.slideAcc + xdd * (b.second.slideAcc - a.second.slideAcc) };
     }
     return { ...s0, acc, linkKin, sliderKin };
   }
@@ -21864,7 +22340,7 @@ ${+span.toPrecision(4)}, 0`;
         meta: {
           source: typeof (d.meta && d.meta.source) === "string" ? d.meta.source : "file",
           label: typeof (d.meta && d.meta.label) === "string" ? d.meta.label : "",
-          ...readCtrl(d.meta && d.meta.ctrl, d.meta && d.meta.segs)
+          ...readCtrl(d.meta && d.meta.ctrl, d.meta && d.meta.segs, d.meta && d.meta.timing, !!d.closed)
         }
       };
     } catch {
@@ -21885,7 +22361,13 @@ ${+span.toPrecision(4)}, 0`;
     }
     return out;
   }
-  function readCtrl(ctrl, segs) {
+  function readTiming(t, m) {
+    if (!t || typeof t !== "object" || !Array.isArray(t.spans) || t.spans.length !== m) return null;
+    const spans = t.spans.map(num5);
+    if (spans.some((s) => s === null)) return null;
+    return { spans, dir: t.dir === -1 ? -1 : 1 };
+  }
+  function readCtrl(ctrl, segs, timing, closed) {
     if (!Array.isArray(ctrl) || ctrl.length < 2) return {};
     const out = [];
     for (const p of ctrl) {
@@ -21893,9 +22375,18 @@ ${+span.toPrecision(4)}, 0`;
       if (x === null || y === null) return {};
       out.push({ x, y });
     }
-    if (segs === void 0) return { ctrl: out };
-    const s = readSegs(segs, out.length);
-    return s ? { ctrl: out, segs: s } : {};
+    const res = { ctrl: out };
+    if (segs !== void 0) {
+      const s = readSegs(segs, out.length);
+      if (!s) return {};
+      res.segs = s;
+    }
+    if (timing !== void 0) {
+      const t = readTiming(timing, closed ? out.length : out.length - 1);
+      if (!t) return {};
+      res.timing = t;
+    }
+    return res;
   }
   var writePathDoc = (doc2) => JSON.stringify(doc2);
   function resamplePath(doc2, n2, opts = {}) {
@@ -22117,7 +22608,7 @@ ${+span.toPrecision(4)}, 0`;
   var SEAM_BREAKS = "seamBreaks";
 
   var TRACE_POINT_LIMIT = 800;
-  var isTraceableJoint = (joint) => !joint.ground && joint.type !== "slider";
+  var isTraceableJoint = (joint) => !joint.ground && (joint.type !== "slider" || hasSecondSlot(joint));
   function normalizeTraceJoints(joints, selected) {
     const eligible = new Set(joints.filter(isTraceableJoint).map((j) => j.id));
     const ids = Array.isArray(selected) ? selected : typeof selected === "string" ? [selected] : [];
@@ -23099,10 +23590,11 @@ ${+span.toPrecision(4)}, 0`;
       if (!programMode) return null;
       const inputs = [];
       for (const p of programs) {
-        if (p.kind === "translation" && p.datumLinkId != null && !links.some((l) => l.id === p.datumLinkId)) {
+        const pj = p.kind === "translation" ? joints.find((j) => j.id === p.jointId) : null;
+        if (pj?.ground && p.datumLinkId != null && !links.some((l) => l.id === p.datumLinkId)) {
           return { inputs, issue: { ok: false, reason: "program-input-invalid", inputId: p.id, detail: "datum-missing" } };
         }
-        const ref = p.kind === "rotation" ? buildDriverRef(joints, links, "rotation", p.linkId, null, { program: true }) : buildDriverRef(joints, links, "translation", p.datumLinkId ?? null, p.jointId);
+        const ref = p.kind === "rotation" ? buildDriverRef(joints, links, "rotation", p.linkId, null, { program: true }) : buildDriverRef(joints, links, "translation", p.datumLinkId ?? null, p.jointId, { program: true, slot: p.slot ?? 1 });
         if (!ref) return { inputs, issue: { ok: false, reason: "program-input-invalid", inputId: p.id } };
         const error2 = checkProgram(p, { cycle: clock.cycle, kind: p.kind }).find((f) => f.severity === "error");
         if (error2) return { inputs, issue: { ok: false, reason: "program-invalid", inputId: p.id, finding: error2 } };
@@ -23123,6 +23615,7 @@ ${+span.toPrecision(4)}, 0`;
           linkId: p.linkId ?? null,
           jointId: p.jointId ?? null,
           datumLinkId: p.datumLinkId ?? null,
+          slot: p.slot ?? 1,
           ref,
           at,
           compiled: c,
@@ -23208,7 +23701,7 @@ ${+span.toPrecision(4)}, 0`;
         }
         program = { t, inputs: programModel.inputs.map((inp) => {
           const p = inp.at(t, t === clock.T ? -1 : 1);
-          return { id: inp.id, kind: inp.kind, linkId: inp.linkId, jointId: inp.jointId, value: p.value, rate: p.rate, acc: p.acc };
+          return { id: inp.id, kind: inp.kind, linkId: inp.linkId, jointId: inp.jointId, slot: inp.slot, value: p.value, rate: p.rate, acc: p.acc };
         }) };
       } else {
         const hasDriver = isRotationDrive(driverKind) ? !!crankLink : !!driverJoint;
@@ -23739,8 +24232,8 @@ ${+span.toPrecision(4)}, 0`;
       const cyc = posCycle;
       const byId = new Map(joints.map((j) => [j.id, j]));
       const out = new Map();
-      for (const j of slotJs) {
-        const sl = slotLine(j, links);
+      for (const j of slotJs) for (const which of hasSecondSlot(j) ? [1, 2] : [1]) {
+        const sl = slotLineOf(j, links, which);
         if (!sl) continue;
         let lo = Infinity, hi = -Infinity;
         for (const { s } of cyc.samples) {
@@ -23753,7 +24246,7 @@ ${+span.toPrecision(4)}, 0`;
           if (t < lo) lo = t;
           if (t > hi) hi = t;
         }
-        if (lo <= hi) out.set(j.id, [lo, hi]);
+        if (lo <= hi) out.set(which === 2 ? secondBlockKey(j.id) : j.id, [lo, hi]);
       }
       return out;
     }, [posCycle, joints, links]);
@@ -23997,8 +24490,13 @@ ${+span.toPrecision(4)}, 0`;
       const loadScale = loadScaleAt(loadLaws, 0, x, isRotationDrive(driverKind), scaleFactor, false);
       return loadScale ? { ...sol, loadScale } : sol;
     }, [loadLaws, driverKind, scaleFactor, programs]);
-    const programTargets = useMemo(() => programModel ? programModel.inputs.map((i) => ({ id: i.id, kind: i.kind, linkId: i.linkId, jointId: i.jointId })) : null, [programModel]);
-    const oneInput = useMemo(() => programMode ? programs.length === 1 ? { kind: programs[0].kind, crankLink: programs[0].linkId ?? null, driverJoint: programs[0].jointId ?? null } : null : { kind: setupKind, crankLink, driverJoint }, [programMode, programs, setupKind, crankLink, driverJoint]);
+    const programTargets = useMemo(() => programModel ? programModel.inputs.map((i) => ({ id: i.id, kind: i.kind, linkId: i.linkId, jointId: i.jointId, slot: i.slot })) : null, [programModel]);
+    const oneInput = useMemo(() => {
+      if (!programMode) return { kind: setupKind, crankLink, driverJoint };
+      const p = programs.length === 1 ? programs[0] : null;
+      if (!p || p.kind === "translation" && !joints.find((j) => j.id === p.jointId)?.ground) return null;
+      return { kind: p.kind, crankLink: p.linkId ?? null, driverJoint: p.jointId ?? null };
+    }, [programMode, programs, setupKind, crankLink, driverJoint, joints]);
     const withProgramLoads = (sol) => {
       const atEnd = sol.program?.t === clock.T;
       const endpoint = atEnd ? clockDynamicsCycle?.samples.at(-1) : null;
@@ -24240,7 +24738,7 @@ ${+span.toPrecision(4)}, 0`;
       const useSolved = step3 === "solve" && solution.ok;
       let pts = useSolved ? Object.values(solution.recon) : joints;
       if (useSolved && fbd) {
-        const { movingLinks, massedSliders, linearElements, offset } = fbdExplodeOffsets(links, solution, explodeFactor, joints, elements);
+        const { movingLinks, massedSliders, freePins, linearElements, offset } = fbdExplodeOffsets(links, solution, explodeFactor, joints, elements);
         const at = (id, p) => {
           const o = offset[id];
           return o ? [{ x: p.x + o.dx, y: p.y + o.dy }] : [];
@@ -24248,7 +24746,9 @@ ${+span.toPrecision(4)}, 0`;
         const exploded = [
           ...movingLinks.flatMap((lk) => lk.joints.map((id) => solution.pos[id]).filter(Boolean).flatMap((p) => at(lk.id, p))),
 
-          ...massedSliders.flatMap((j) => at(j.id, solution.pos[j.id])),
+          ...[...massedSliders, ...freePins].flatMap((j) => at(j.id, solution.pos[j.id])),
+
+          ...freePins.flatMap((j) => (posCycle?.samples || []).flatMap((q) => q.s?.pos?.[j.id] ? at(j.id, q.s.pos[j.id]) : [])),
           ...linearElements.flatMap((el) => [el.aJoint, el.bJoint].flatMap((id) => at(el.id, solution.pos[id])))
         ];
         if (exploded.length) pts = exploded;
@@ -24314,7 +24814,7 @@ ${+span.toPrecision(4)}, 0`;
       const effFinal = xf.scale * zoom;
       const cx3 = (minX + maxX) / 2, cy = (minY + maxY) / 2;
       setView({ zoom, panX: ox + fw / 2 - xf.ox - cx3 * effFinal, panY: oy + fh / 2 - xf.oy + cy * effFinal });
-    }, [step3, solution, joints, fbd, links, elements, explodeFactor, resultsTab, balanceResult, sliderDatums, driverKind, driverJoint]);
+    }, [step3, solution, joints, fbd, links, elements, explodeFactor, resultsTab, balanceResult, sliderDatums, driverKind, driverJoint, posCycle]);
     const dynamicsCycleData = useMemo(() => {
       if (!cycleData || !dynamicsEligible) return null;
       const program = driverKind === "clock";
@@ -26060,6 +26560,9 @@ ${+span.toPrecision(4)}, 0`;
         for (const jid of lk.joints) test(lk.id, jid);
       }
       for (const j of joints) if (j.type === "slider" && j.ground && j.mass != null) test(j.id, j.id);
+      for (const j of joints) if (j.type === "slider" && !j.ground && offsets[j.id]) test(j.id, j.id);
+      for (const r of dynamicsNow?.ok ? dynamicsNow.reactions : [])
+        if (r.kind === "slot" && isDisplayReaction(r)) test(r.linkId, r.jointId);
       for (const r of dynamicsNow?.ok ? dynamicsNow.reactions : [])
         if (r.at && isDisplayReaction(r)) testAt(r.linkId, r.jointId, r.at);
       return best;
@@ -26266,10 +26769,10 @@ ${+span.toPrecision(4)}, 0`;
         flash(`${jointNames[id] || id} carries a mounted cam or gear, so its shaft stays grounded. Delete what is mounted on it first.`, 3600, "problem");
         return;
       }
-      setJoints((arr) => arr.map((j) => j.id === id ? { ...j, ground: !j.ground, slotLink: !j.ground ? void 0 : j.slotLink } : j));
+      setJoints((arr) => arr.map((j) => j.id === id ? !j.ground ? { ...j, ground: true, slotLink: void 0, slotLink2: void 0, slotAnchor2: void 0, slotDir2: void 0 } : { ...j, ground: false } : j));
     };
-    const slotStatus = (j) => {
-      const sl = slotLine(j, links);
+    const slotStatus = (j, which = 1) => {
+      const sl = slotLineOf(j, links, which);
       if (!sl) return null;
       const jm = new Map(joints.map((x) => [x.id, x]));
       const a = jm.get(sl.anchorId), b = jm.get(sl.dirId);
@@ -26281,7 +26784,7 @@ ${+span.toPrecision(4)}, 0`;
       const span = Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) || 1;
       return { sl, miss: dist > span * 0.02 };
     };
-    const addSlotGuide = (sliderJ, lk) => {
+    const addSlotGuide = (sliderJ, lk, which = 1) => {
       const jm = new Map(joints.map((x) => [x.id, x]));
       let anchor = null, best = Infinity;
       for (const id of lk.joints) {
@@ -26310,7 +26813,8 @@ ${+span.toPrecision(4)}, 0`;
         x: round2(pa.x + dx * 1.15),
         y: round2(pa.y + dy * 1.15)
       };
-      setJoints((arr) => [...arr.map((jj) => jj.id === sliderJ.id ? { ...jj, slotAnchor: anchor, slotDir: gid } : jj), g]);
+      const patch = which === 2 ? { slotAnchor2: anchor, slotDir2: gid } : { slotAnchor: anchor, slotDir: gid };
+      setJoints((arr) => [...arr.map((jj) => jj.id === sliderJ.id ? { ...jj, ...patch } : jj), g]);
       setLinks((arr) => arr.map((l) => l.id === lk.id ? { ...l, joints: [...l.joints, gid] } : l));
     };
     useEffect(() => {
@@ -26326,8 +26830,9 @@ ${+span.toPrecision(4)}, 0`;
     const inputLinkIds = useMemo(() => new Set(programMode ? programs.filter((p) => p.kind === "rotation").map((p) => p.linkId) : isRotationDrive(driverKind) && crankLink ? [crankLink] : []), [programMode, programs, driverKind, crankLink]);
     const inputSliderIds = useMemo(() => new Set(programMode ? programs.filter((p) => p.kind === "translation").map((p) => p.jointId) : isTranslationDrive(driverKind) && driverJoint ? [driverJoint] : []), [programMode, programs, driverKind, driverJoint]);
     const inputCrankOf = (id) => inputLinkIds.has(id) ? id : null;
-    const inputSymbol = (inp) => inp.kind === "rotation" ? `\u03B8${subscript(linkNumbers[inp.linkId] ?? "?")}` : `s${subscript(sliderNumbers[inp.jointId] ?? "?")}`;
-    const inputName = (inp) => inp.kind === "rotation" ? `Link ${linkNumbers[inp.linkId] ?? "?"}` : `Slider ${sliderNumbers[inp.jointId] ?? "?"}`;
+    const inputSliderNumber = (inp) => sliderNumbers[inp.slot === 2 ? secondBlockKey(inp.jointId) : inp.jointId] ?? "?";
+    const inputSymbol = (inp) => inp.kind === "rotation" ? `\u03B8${subscript(linkNumbers[inp.linkId] ?? "?")}` : `s${subscript(inputSliderNumber(inp))}`;
+    const inputName = (inp) => inp.kind === "rotation" ? `Link ${linkNumbers[inp.linkId] ?? "?"}` : `Slider ${inputSliderNumber(inp)}`;
     const inputReading = (inp, raw) => inp.kind === "rotation" ? `${fmt2(raw * 180 / Math.PI, 1)}\xB0` : `${fmt2(raw * scaleFactor, 2)} ${unitLabel}`;
     const programNames = { input: (id) => {
       const p = programs.find((q) => q.id === id);
@@ -26357,10 +26862,27 @@ ${+span.toPrecision(4)}, 0`;
           home: ref.home * scaleFactor
         });
       }
+      for (const j of joints) {
+        if (j.type !== "slider" || j.ground || !j.slotLink) continue;
+        for (const slot of [1, 2]) {
+          const ref = buildDriverRef(joints, links, "translation", null, j.id, { program: true, slot });
+          if (!ref) continue;
+          const c = { kind: "translation", jointId: j.id, datumLinkId: null, ...slot === 2 ? { slot } : {} };
+          out.push({
+            ...c,
+            key: programInputKey(c),
+            slotted: true,
+            slotLinkId: ref.slotLinkId,
+            anchorId: ref.anchorId,
+            name: `Slider ${sliderNumbers[slot === 2 ? secondBlockKey(j.id) : j.id] ?? "?"}`,
+            home: ref.home * scaleFactor
+          });
+        }
+      }
       return out;
     }, [joints, links, programs, fixedPivotIds, groundedIds, linkNumbers, sliderNumbers, scaleFactor]);
     const startProgramsFromDrawn = () => setPrograms(programs.map((p) => {
-      const c = programCandidates.find((x) => x.key === (p.kind === "rotation" ? `link:${p.linkId}` : `joint:${p.jointId}`));
+      const c = programCandidates.find((x) => x.key === programInputKey(p));
       if (!c) return p;
       const knots = p.knots.map((kn) => [...kn]), N = knots.length - 1;
       let d = +c.home.toFixed(6) - knots[0][1];
@@ -26408,6 +26930,11 @@ ${+span.toPrecision(4)}, 0`;
       }
       return names2;
     }, [joints, links, linkNumbers, isFrameLink]);
+    const slotInputDetail = (p) => {
+      if (p.kind !== "translation") return null;
+      const sl = slotInputLine(joints.find((j) => j.id === p.jointId), links, p.slot ?? 1);
+      return sl ? `Along the slot in Link ${linkNumbers[sl.link.id] ?? "?"}, from ${jointNames[sl.anchorId] ?? sl.anchorId}` : null;
+    };
     const sliderReferenceText = driverRef?.datum?.pivot ? `Zero: projection of ${jointNames[driverRef.datum.pivot.id] || driverRef.datum.pivot.id} onto the rail.` : "Zero: the slider's drawn position (no unique connected crank pivot).";
     const simStopText = runShown && simRun.stopped ? simStopMessage(simRun.stopped, { jointNames, driverKind: setupKind, scaleFactor, unitLabel }) : null;
     const simRefusalText = effortMode && simRun && !simRun.ok && simRun.inputs?.every((v, i) => v === simInputs[i]) ? simRefusalMessage(simRun, { joints, linkNumbers }) : null;
@@ -26923,9 +27450,9 @@ ${+span.toPrecision(4)}, 0`;
         }
         if (dynamicsCycleData) {
           charts2.push(...reactionCharts(reactionsAt(id2, null)));
-          const k = programMode ? (programTargets || []).findIndex((p) => p.kind === "translation" && p.jointId === id2) : -1;
-          if (k >= 0) {
-            charts2.push({ title: "Input force", unit: "N", tab: "dynamics", series: [
+          const ks = programMode ? (programTargets || []).flatMap((p, k) => p.kind === "translation" && p.jointId === id2 ? [k] : []) : [];
+          if (ks.length) {
+            for (const k of ks) charts2.push({ title: ks.length > 1 ? `Input force, ${inputName(programTargets[k])}` : "Input force", unit: "N", tab: "dynamics", series: [
               { name: "F", color: T.torqueColor, values: dynamicsCycleData.map((d) => d.efforts[k].value) }
             ] });
           } else if (!programMode && isTranslationDrive(driverKind) && id2 === driverJoint) {
@@ -27599,7 +28126,7 @@ ${+span.toPrecision(4)}, 0`;
         if (pts.length === 1) {
           let far = null, fd = 0;
           for (const jj of joints) {
-            if (jj.type !== "slider" || jj.slotLink !== lk.id) continue;
+            if (jj.type !== "slider" || jj.slotLink !== lk.id && !(hasSecondSlot(jj) && jj.slotLink2 === lk.id)) continue;
             const p = P3[jj.id];
             if (!p) continue;
             const d = Math.hypot(p.x - pts[0].x, p.y - pts[0].y);
@@ -27651,8 +28178,10 @@ ${+span.toPrecision(4)}, 0`;
         }
         if (!isGround) {
           for (const jj of joints) {
-            if (jj.type !== "slider" || jj.ground || jj.slotLink !== lk.id || jj.slotAngleLock) continue;
-            const sl = slotLine(jj, links);
+            if (jj.type !== "slider" || jj.ground || jj.slotAngleLock) continue;
+            const which = jj.slotLink === lk.id ? 1 : hasSecondSlot(jj) && jj.slotLink2 === lk.id ? 2 : 0;
+            if (!which) continue;
+            const sl = slotLineOf(jj, links, which);
             if (!sl) continue;
             const A = P3[sl.anchorId], B = P3[sl.dirId], pin = P3[jj.id];
             if (!A || !B || !pin) continue;
@@ -27662,7 +28191,7 @@ ${+span.toPrecision(4)}, 0`;
             const tp = (pin.x - A.x) * ux + (pin.y - A.y) * uy;
             const dirIsBody = !jmapD.get(sl.dirId)?.construction;
             const reach = Math.max(tp, dirIsBody ? L : tp);
-            const [r0, r1] = slotTravel?.get(jj.id) || [Math.min(tp, 0.3 * reach), Math.max(tp, 0.9 * reach)];
+            const [r0, r1] = slotTravel?.get(which === 2 ? secondBlockKey(jj.id) : jj.id) || [Math.min(tp, 0.3 * reach), Math.max(tp, 0.9 * reach)];
             const lo = Math.min(0, r0), hi = Math.max(r1, dirIsBody ? L : r1);
             const at = (t) => ({ x: SX(A.x + t * ux), y: SY(A.y + t * uy) });
             drawSlottedBar(ctx, at(lo), at(hi), at(r0), at(r1), col, CT.canvasBg);
@@ -27891,6 +28420,7 @@ ${+span.toPrecision(4)}, 0`;
         let drawAngle = j.sliderAngle || 0;
         let railAnchor = { x: j.x, y: j.y };
         let guideOff = 0;
+        let drawAngle2 = null;
         if (j.type === "slider") {
           if (j.slotLink) {
             const sl = slotLine(j, links);
@@ -27901,6 +28431,9 @@ ${+span.toPrecision(4)}, 0`;
                 railAnchor = A;
               }
             }
+            const sl2 = slotLine2(j, links);
+            const A2 = sl2 && P3[sl2.anchorId], B2 = sl2 && P3[sl2.dirId];
+            if (A2 && B2) drawAngle2 = Math.atan2(B2.y - A2.y, B2.x - A2.x);
           }
           const isDriverSlider = inputSliderIds.has(j.id);
           const cg = camGuides.get(j.id);
@@ -27911,6 +28444,7 @@ ${+span.toPrecision(4)}, 0`;
           const slottedPin = !!j.slotLink && !j.slotAngleLock && !j.ground;
           if (slottedPin) {
             drawSlotBlock(ctx, { x, y }, -drawAngle, hovered ? CT.accent : CT.sliderStroke, CT.sliderFill);
+            if (drawAngle2 != null) drawSlotBlock(ctx, { x, y }, -drawAngle2, hovered ? CT.accent : CT.sliderStroke, CT.sliderFill);
             ctx.fillStyle = CT.jointFill;
             ctx.strokeStyle = hovered ? CT.accent : CT.jointStroke;
             ctx.lineWidth = 2;
@@ -28034,8 +28568,10 @@ ${+span.toPrecision(4)}, 0`;
         ctx.fillText(jlbl, x + 9, y - 9);
         if (j.type === "slider" && sliderNumbers[j.id]) {
           let bx = x + Math.cos(drawAngle) * guideOff, by = y - Math.sin(drawAngle) * guideOff;
-          if (j.slotLink && !j.slotAngleLock && !j.ground) {
-            const off = 9 + BADGE_R + 4;
+          const off = 9 + BADGE_R + 4;
+          if (j.slotLink && !j.slotAngleLock && !j.ground && drawAngle2 != null) {
+            [bx, by] = crossSlotBadgeAt(x, y, drawAngle, drawAngle2, off);
+          } else if (j.slotLink && !j.slotAngleLock && !j.ground) {
             bx -= Math.sin(drawAngle) * off;
             by -= Math.cos(drawAngle) * off;
           } else {
@@ -28049,6 +28585,10 @@ ${+span.toPrecision(4)}, 0`;
             ) || [bx, by];
           }
           drawNumberBadge(ctx, bx, by, sliderNumbers[j.id], CT, CT.sliderStroke);
+          if (drawAngle2 != null && sliderNumbers[secondBlockKey(j.id)]) {
+            const [b2x, b2y] = crossSlotBadgeAt(x, y, drawAngle2, drawAngle, off, [bx, by]);
+            drawNumberBadge(ctx, b2x, b2y, sliderNumbers[secondBlockKey(j.id)], CT, CT.sliderStroke);
+          }
         }
         if (dimDraft) {
           const pickIdx = dimDraft.pts.indexOf(j.id);
@@ -28294,7 +28834,7 @@ ${+span.toPrecision(4)}, 0`;
           ctx.restore();
           if (lk) {
             drawLinkBody(lk);
-            for (const j of joints) if (lk.joints.includes(j.id) || j.type === "slider" && j.slotLink === lk.id) drawJointBody(j);
+            for (const j of joints) if (lk.joints.includes(j.id) || j.type === "slider" && (j.slotLink === lk.id || hasSecondSlot(j) && j.slotLink2 === lk.id)) drawJointBody(j);
           }
           if (bj) drawJointBody(bj);
           if (jj && !lk) drawJointBody(jj);
@@ -28585,6 +29125,24 @@ ${+span.toPrecision(4)}, 0`;
           col: reactionCol(r),
           label: `F${tag(r)} ${fmt2(Math.hypot(r.Fx, r.Fy))} \u2220${fmt2(deg(Math.atan2(r.Fy, r.Fx)))}\xB0`
         });
+        const pinFs = dynamicsNow.pinForces?.[hoverFBD.linkId] || [];
+        for (const f of pinFs) mItems.push({
+          vx: f.Fx,
+          vy: f.Fy,
+          dashed: false,
+          col: f.input ? CT.torqueColor : CT.forceOverlay,
+          label: `${f.input ? "Input force" : `F (Link ${linkNumbers[f.linkId] ?? "?"} slot)`} ${fmt2(Math.hypot(f.Fx, f.Fy))} \u2220${fmt2(deg(Math.atan2(f.Fy, f.Fx)))}\xB0`
+        });
+        for (const r of dynamicsNow.reactions) {
+          if (r.kind !== "forceS" || r.linkId !== hoverFBD.linkId || r.jointId !== hoverFBD.jointId) continue;
+          mItems.push({
+            vx: r.Fx,
+            vy: r.Fy,
+            dashed: false,
+            col: CT.torqueColor,
+            label: `Input force ${fmt2(Math.hypot(r.Fx, r.Fy))} \u2220${fmt2(deg(Math.atan2(r.Fy, r.Fx)))}\xB0`
+          });
+        }
         for (const el of elements) {
           if (el.mode !== "linear") continue;
           const isA = el.aJoint === hoverFBD.jointId, isB = el.bJoint === hoverFBD.jointId;
@@ -28607,8 +29165,8 @@ ${+span.toPrecision(4)}, 0`;
         }
         if (mItems.length) {
           const grounded = rs.length > 0 && rs.every((r) => r.kind === "ground" || r.kind === "ground-slot");
-          const body = linkNumbers[hoverFBD.linkId] != null ? `Link ${linkNumbers[hoverFBD.linkId]}` : sliderNumbers[hoverFBD.linkId] != null ? `Slider ${sliderNumbers[hoverFBD.linkId]}` : "?";
-          const kindWord = rs.length ? grounded ? "ground reaction" : "reaction" : "element force";
+          const body = linkNumbers[hoverFBD.linkId] != null ? `Link ${linkNumbers[hoverFBD.linkId]}` : pinFs.length && sliderNumbers[secondBlockKey(hoverFBD.linkId)] != null ? `Sliders ${sliderNumbers[hoverFBD.linkId]} and ${sliderNumbers[secondBlockKey(hoverFBD.linkId)]}` : sliderNumbers[hoverFBD.linkId] != null ? `Slider ${sliderNumbers[hoverFBD.linkId]}` : "?";
+          const kindWord = rs.length || pinFs.length ? grounded ? "ground reaction" : "reaction" : "element force";
           const titleText = `Inspect ${jointNames[hoverFBD.jointId] || hoverFBD.jointId} on ${body}: ${kindWord}`;
           drawInspectPanel(mItems, titleText);
         }
@@ -30340,65 +30898,86 @@ ${+span.toPrecision(4)}, 0`;
       },
       joints.filter((j) => j.type === "slider" && !j.ground).map((j) => {
         const jname = jointNames[j.id] || j.id;
-        const st = j.slotLink ? slotStatus(j) : null;
+        const two = hasSecondSlot(j);
+        const slots = (two ? [1, 2] : j.slotLink ? [1] : []).map((which) => ({ which, st: slotStatus(j, which) })).filter((s) => s.st);
+        const onLink = (id) => j.slotLink === id || two && j.slotLink2 === id;
+        const toggleSlot = (lkId) => setJoints((arr) => arr.map((jj) => {
+          if (jj.id !== j.id) return jj;
+          if (jj.slotLink === lkId)
+            return tidySlots({ ...jj, slotLink: void 0, slotAnchor: void 0, slotDir: void 0, slotAngleLock: void 0, slotLockTo: void 0 });
+          if (hasSecondSlot(jj) && jj.slotLink2 === lkId)
+            return { ...jj, slotLink2: void 0, slotAnchor2: void 0, slotDir2: void 0 };
+          if (!jj.slotLink)
+            return { ...jj, slotLink: lkId, slotAnchor: void 0, slotDir: void 0, slotAngleLock: void 0, slotLockTo: void 0, slotLink2: void 0, slotAnchor2: void 0, slotDir2: void 0 };
+          return { ...jj, slotLink2: lkId, slotAnchor2: void 0, slotDir2: void 0, slotAngleLock: void 0, slotLockTo: void 0 };
+        }));
         return React.createElement("div", { key: j.id, style: { marginBottom: 12 } }, React.createElement("div", { style: { fontSize: 11.5, color: T.text, fontWeight: 600, marginBottom: 4 } }, jname), React.createElement("div", { style: { display: "flex", flexWrap: "wrap", gap: 6 } }, React.createElement(
           "button",
           {
             className: "btn" + (!j.slotLink ? " on" : ""),
             style: { padding: "4px 9px", fontSize: 11 },
-            onClick: () => setJoints((arr) => arr.map((jj) => jj.id === j.id ? { ...jj, slotLink: void 0, slotAnchor: void 0, slotDir: void 0, slotAngleLock: void 0, slotLockTo: void 0 } : jj))
+            onClick: () => setJoints((arr) => arr.map((jj) => jj.id === j.id ? { ...jj, slotLink: void 0, slotAnchor: void 0, slotDir: void 0, slotAngleLock: void 0, slotLockTo: void 0, slotLink2: void 0, slotAnchor2: void 0, slotDir2: void 0 } : jj))
           },
           "Fixed axis"
-        ), links.filter((lk) => !lk.joints.includes(j.id) && lk.joints.length >= 2).map((lk) => React.createElement(
-          "button",
-          {
-            key: lk.id,
-            className: "btn" + (j.slotLink === lk.id ? " on" : ""),
-            style: { padding: "4px 9px", fontSize: 11 },
-            onClick: () => setJoints((arr) => arr.map((jj) => jj.id === j.id ? { ...jj, slotLink: lk.id, slotAnchor: void 0, slotDir: void 0, slotAngleLock: void 0, slotLockTo: void 0 } : jj))
-          },
-          "Link ",
-          linkNumbers[lk.id]
-        ))), st && React.createElement("div", { style: { marginTop: 6, padding: 8, background: T.row, border: `1px solid ${st.miss ? T.red : T.rowBorder}`, borderRadius: 4, fontSize: 11, color: T.textSub } }, React.createElement("div", null, "slot line: ", React.createElement("b", { style: { color: T.text } }, jointNames[st.sl.anchorId] || st.sl.anchorId, "\u2013", jointNames[st.sl.dirId] || st.sl.dirId), st.miss ? "" : " \u2713 passes through " + jname), st.miss && React.createElement(React.Fragment, null, React.createElement("div", { style: { color: T.red, marginTop: 4, lineHeight: 1.4 } }, "This line does not pass through ", jname, ", so the pin cannot ride in it."), React.createElement("button", { className: "btn pri", style: { width: "100%", marginTop: 6 }, onClick: () => addSlotGuide(j, st.sl.link) }, "Add guide point through ", jname)), (() => {
-          const carrier = links.find((l) => l.id !== j.slotLink && l.joints.includes(j.id) && l.joints.length >= 2);
-          if (!carrier) return null;
+        ), links.filter((lk) => !lk.joints.includes(j.id) && lk.joints.length >= 2).map((lk) => {
+          const on = onLink(lk.id);
+          const full = two && !on;
           return React.createElement(
             "button",
             {
-              className: "btn" + (j.slotAngleLock ? " on" : ""),
-              style: { width: "100%", marginTop: 6, padding: "4px 9px", fontSize: 10.5 },
-              onClick: () => setJoints((arr) => arr.map((jj) => jj.id === j.id ? { ...jj, slotAngleLock: !jj.slotAngleLock, slotLockTo: !jj.slotAngleLock ? carrier.id : void 0 } : jj))
+              key: lk.id,
+              className: "btn" + (on ? " on" : ""),
+              style: { padding: "4px 9px", fontSize: 11 },
+              disabled: full,
+              title: on ? `Click to stop riding the slot in Link ${linkNumbers[lk.id]}.` : full ? "A pin rides at most two slots. Turn one off first." : j.slotLink ? `Click to ride the slot in Link ${linkNumbers[lk.id]} as well. The pin then sits where the two slots cross.` : void 0,
+              onClick: () => toggleSlot(lk.id)
             },
-            j.slotAngleLock ? "\u2713 " : "",
-            "slot body cannot rotate vs Link ",
-            linkNumbers[carrier.id],
-            " (rod through a block pinned at ",
-            jname,
-            ")"
+            "Link ",
+            linkNumbers[lk.id]
           );
-        })(), st.sl.link.joints.length > 2 && React.createElement("div", { style: { display: "flex", alignItems: "center", flexWrap: "wrap", gap: 4, marginTop: 6 } }, React.createElement("span", { style: { color: T.textMuted } }, "from"), st.sl.link.joints.map((id) => React.createElement(
-          "button",
-          {
-            key: id,
-            className: "btn" + (st.sl.anchorId === id ? " on" : ""),
-            style: { padding: "2px 6px", fontSize: 10.5 },
-            onClick: () => setJoints((arr) => arr.map((jj) => jj.id === j.id ? { ...jj, slotAnchor: id, slotDir: st.sl.dirId === id ? void 0 : st.sl.dirId } : jj))
-          },
-          jointNames[id] || id
-        )), React.createElement("span", { style: { color: T.textMuted } }, "through"), st.sl.link.joints.filter((id) => id !== st.sl.anchorId).map((id) => React.createElement(
-          "button",
-          {
-            key: id,
-            className: "btn" + (st.sl.dirId === id ? " on" : ""),
-            style: { padding: "2px 6px", fontSize: 10.5 },
-            onClick: () => setJoints((arr) => arr.map((jj) => jj.id === j.id ? { ...jj, slotDir: id } : jj))
-          },
-          jointNames[id] || id
-        )))));
+        })), slots.map(({ which, st }) => {
+          const aKey = which === 2 ? "slotAnchor2" : "slotAnchor", dKey = which === 2 ? "slotDir2" : "slotDir";
+          return React.createElement("div", { key: which, style: { marginTop: 6, padding: 8, background: T.row, border: `1px solid ${st.miss ? T.red : T.rowBorder}`, borderRadius: 4, fontSize: 11, color: T.textSub } }, React.createElement("div", null, two ? `Link ${linkNumbers[st.sl.link.id]} slot line: ` : "slot line: ", React.createElement("b", { style: { color: T.text } }, jointNames[st.sl.anchorId] || st.sl.anchorId, "\u2013", jointNames[st.sl.dirId] || st.sl.dirId), st.miss ? "" : " \u2713 passes through " + jname), st.miss && React.createElement(React.Fragment, null, React.createElement("div", { style: { color: T.red, marginTop: 4, lineHeight: 1.4 } }, "This line does not pass through ", jname, ", so the pin cannot ride in it."), React.createElement("button", { className: "btn pri", style: { width: "100%", marginTop: 6 }, onClick: () => addSlotGuide(j, st.sl.link, which) }, "Add guide point through ", jname)), !two && (() => {
+            const carrier = links.find((l) => l.id !== j.slotLink && l.joints.includes(j.id) && l.joints.length >= 2);
+            if (!carrier) return null;
+            return React.createElement(
+              "button",
+              {
+                className: "btn" + (j.slotAngleLock ? " on" : ""),
+                style: { width: "100%", marginTop: 6, padding: "4px 9px", fontSize: 10.5 },
+                onClick: () => setJoints((arr) => arr.map((jj) => jj.id === j.id ? { ...jj, slotAngleLock: !jj.slotAngleLock, slotLockTo: !jj.slotAngleLock ? carrier.id : void 0 } : jj))
+              },
+              j.slotAngleLock ? "\u2713 " : "",
+              "slot body cannot rotate vs Link ",
+              linkNumbers[carrier.id],
+              " (rod through a block pinned at ",
+              jname,
+              ")"
+            );
+          })(), st.sl.link.joints.length > 2 && React.createElement("div", { style: { display: "flex", alignItems: "center", flexWrap: "wrap", gap: 4, marginTop: 6 } }, React.createElement("span", { style: { color: T.textMuted } }, "from"), st.sl.link.joints.map((id) => React.createElement(
+            "button",
+            {
+              key: id,
+              className: "btn" + (st.sl.anchorId === id ? " on" : ""),
+              style: { padding: "2px 6px", fontSize: 10.5 },
+              onClick: () => setJoints((arr) => arr.map((jj) => jj.id === j.id ? { ...jj, [aKey]: id, [dKey]: st.sl.dirId === id ? void 0 : st.sl.dirId } : jj))
+            },
+            jointNames[id] || id
+          )), React.createElement("span", { style: { color: T.textMuted } }, "through"), st.sl.link.joints.filter((id) => id !== st.sl.anchorId).map((id) => React.createElement(
+            "button",
+            {
+              key: id,
+              className: "btn" + (st.sl.dirId === id ? " on" : ""),
+              style: { padding: "2px 6px", fontSize: 10.5 },
+              onClick: () => setJoints((arr) => arr.map((jj) => jj.id === j.id ? { ...jj, [dKey]: id } : jj))
+            },
+            jointNames[id] || id
+          ))));
+        }));
       })
     ), joints.length > 0 && React.createElement(Section, { title: "Joints", count: joints.length, defaultOpen: joints.length <= 6 }, React.createElement(JointList, { joints, sliderNumbers, jointNames, onDelete: deleteJointById })), links.length > 0 && React.createElement(Section, { title: "Links", count: links.length, defaultOpen: links.length <= 6 }, React.createElement(LinkList, { links, numbers: linkNumbers, jointNames, isFrameLink, onDelete: (id) => {
       setLinks((a) => a.filter((l) => l.id !== id));
-      setJoints((a) => a.map((j) => j.slotLink === id ? { ...j, slotLink: void 0 } : j));
+      setJoints((a) => a.map((j) => j.slotLink === id ? tidySlots({ ...j, slotLink: void 0 }) : j.slotLink2 === id ? tidySlots({ ...j, slotLink2: void 0 }) : j));
       setElements((a) => a.filter((e) => e.mode !== "torsional" || e.aLink !== id && e.bLink !== id));
     } })), elements.length > 0 && React.createElement(Section, { title: "Springs & dampers", count: elements.length, defaultOpen: false }, React.createElement(
       ElementsSummary,
@@ -30527,18 +31106,23 @@ ${+span.toPrecision(4)}, 0`;
         value: setupKind,
         onChange: setDriverKind
       }
-    ), !programMode && isRotationDrive(setupKind) && React.createElement(React.Fragment, null, React.createElement("div", { style: S.secLabel }, "Crank (input link)"), React.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 6, marginBottom: 14 } }, links.filter((lk) => lk.joints.some((id) => fixedPivotIds.has(id)) && lk.joints.some((id) => !groundedIds.has(id))).map((lk) => React.createElement(
-      "button",
-      {
-        key: lk.id,
-        className: "btn" + (crankLink === lk.id ? " on" : ""),
-        onClick: () => setCrankLink(lk.id)
-      },
-      "Link ",
-      linkNumbers[lk.id],
-      " \xB7 ",
-      lk.joints.map((id) => jointNames[id] || id).join("\u2013")
-    )), links.filter((lk) => lk.joints.some((id) => fixedPivotIds.has(id)) && lk.joints.some((id) => !groundedIds.has(id))).length === 0 && React.createElement("div", { style: { fontSize: 11.5, color: T.textMuted } }, "First ground a pin on Topology. The crank needs a grounded pin, not a grounded slider."))), !programMode && isTranslationDrive(setupKind) && React.createElement(React.Fragment, null, React.createElement("div", { style: S.secLabel }, "Driven slider (input joint)"), React.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 6, marginBottom: 14 } }, joints.filter((j) => j.type === "slider" && j.ground).map((j) => React.createElement(
+    ), !programMode && isRotationDrive(setupKind) && (() => {
+      const moving = links.filter((lk) => lk.joints.some((id) => !groundedIds.has(id)));
+      const cranks = moving.filter((lk) => lk.joints.some((id) => fixedPivotIds.has(id)));
+      const leftOut = !effortMode && cranks.length < moving.length;
+      return React.createElement(React.Fragment, null, React.createElement("div", { style: S.secLabel }, "Crank (input link)"), React.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 6, marginBottom: 14 } }, cranks.map((lk) => React.createElement(
+        "button",
+        {
+          key: lk.id,
+          className: "btn" + (crankLink === lk.id ? " on" : ""),
+          onClick: () => setCrankLink(lk.id)
+        },
+        "Link ",
+        linkNumbers[lk.id],
+        " \xB7 ",
+        lk.joints.map((id) => jointNames[id] || id).join("\u2013")
+      )), cranks.length === 0 && React.createElement("div", { style: { fontSize: 11.5, color: T.textMuted } }, "First ground a pin on Topology. The crank needs a grounded pin, not a grounded slider."), leftOut && React.createElement("div", { style: { fontSize: 11.5, color: T.textMuted } }, "To drive a link with no fixed pivot, use Program motion.")));
+    })(), !programMode && isTranslationDrive(setupKind) && React.createElement(React.Fragment, null, React.createElement("div", { style: S.secLabel }, "Driven slider (input joint)"), React.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 6, marginBottom: 14 } }, joints.filter((j) => j.type === "slider" && j.ground).map((j) => React.createElement(
       "button",
       {
         key: j.id,
@@ -30547,11 +31131,16 @@ ${+span.toPrecision(4)}, 0`;
       },
       "Slider ",
       sliderNumbers[j.id] ?? "?"
-    )), joints.filter((j) => j.type === "slider" && j.ground).length === 0 && (() => {
+    )), (() => {
+      const rail = joints.filter((j) => j.type === "slider" && j.ground);
       const free = joints.filter((j) => j.type === "slider" && !j.ground);
-      if (!free.length) return React.createElement("div", { style: { fontSize: 11.5, color: T.textMuted } }, "Ground a slider joint on the Topology step first: place a slider, then ground it.");
+      const slotted = free.some((j) => j.slotLink);
+      const hint = { fontSize: 11.5, color: T.textMuted };
+      if (rail.length) return !effortMode && slotted ? React.createElement("div", { style: hint }, "To drive a slider along a moving slot, use Program motion.") : null;
+      if (!free.length) return React.createElement("div", { style: hint }, "Ground a slider joint on the Topology step first: place a slider, then ground it.");
       const names2 = free.map((j) => `Slider ${sliderNumbers[j.id] ?? "?"} (at ${jointNames[j.id] || j.id})`).join(", ");
-      return React.createElement("div", { style: { fontSize: 11.5, color: T.textMuted } }, names2, " ", free.length === 1 ? "is" : "are", " ungrounded. A free slider rides in another link's slot and has no fixed rail to drive along. Ground ", free.length === 1 ? "it" : "one", " on Topology to drive it.");
+      const one = free.length === 1;
+      return React.createElement("div", { style: hint }, names2, " ", one ? "is" : "are", " ungrounded. A free slider rides in another link's slot and has no fixed rail.", " ", !effortMode && slotted ? `Ground ${one ? "it" : "one"} on Topology, or drive ${one ? "it" : "one"} along its slot with Program motion.` : `Ground ${one ? "it" : "one"} on Topology to drive it.`);
     })())), programMode && React.createElement(React.Fragment, null, React.createElement(P, null, "Set each input's angle or displacement over time in Edit motion. All inputs start together and share the same duration. The analysis gives the motion and required input forces or torques."), React.createElement(
       ProgramInputs,
       {
@@ -30564,6 +31153,7 @@ ${+span.toPrecision(4)}, 0`;
         candidates: programCandidates,
         mob,
         nameOf: inputName,
+        detailOf: slotInputDetail,
         editingId: programEdit,
         onEdit: setProgramEdit,
         S,
@@ -31727,7 +32317,7 @@ ${+span.toPrecision(4)}, 0`;
           return `Joint forces on Solve need a mass on every moving link. ${list} ${names2.length === 1 ? "has" : "have"} none yet.`;
         })() : null
       }
-    ), step3 === "topology" && React.createElement(React.Fragment, null, tool === "pin" && React.createElement(P, null, "One click places a ", React.createElement("b", null, "pin"), ": a revolute hinge joining two bodies and removing two degrees of freedom."), tool === "slider" && React.createElement(P, null, "Two clicks place a ", React.createElement("b", null, "slider"), " and set its guide line. Ground it and the rail is fixed to the frame. Leave it free and it becomes a pin in another link's slot, assigned under ", React.createElement("b", null, "Pin-in-slot"), "."), tool === "gear" && React.createElement(React.Fragment, null, React.createElement(P, null, "A ", React.createElement("b", null, "gear"), " takes two clicks: fixed axis, then pitch radius. Then click the gear it ", React.createElement("b", null, "meshes with"), ", unless the radius already snapped onto one."), React.createElement(P, null, "The last click pairs the gear. Until paired, it removes no degree of freedom and appears amber.")), tool === "cam" && React.createElement(React.Fragment, null, React.createElement(P, null, "A ", React.createElement("b", null, "cam"), " takes two clicks: fixed shaft, then base-circle radius (a starting size the designer can override). Then click the ", React.createElement("b", null, "follower it drives"), ": a grounded slider or any joint on the follower arm."), React.createElement(P, null, "The last click pairs the cam. Until paired with a follower, it removes no degree of freedom and appears amber.")), tool === "rigid" && React.createElement(React.Fragment, null, React.createElement(P, null, "Select 2\u20134 joints in order, then ", React.createElement("b", null, "Finish link"), " to create a binary, ternary or quaternary rigid link. Links are numbered by creation order. Connect every joint into the mechanism."), React.createElement("div", { style: { ...S.hint, marginBottom: 8 } }, React.createElement("b", null, "Middle-click"), " the canvas, or press ", React.createElement("b", null, "Enter"), ", to finish a link (2+ joints picked) without moving the pointer off the drawing.")), tool === "linear" && React.createElement(React.Fragment, null, React.createElement(P, null, "Click two joints to connect them with a linear spring or damper. The second click commits it. It pulls or pushes along the line between them. Either joint may be a grounded pin, acting as a fixed anchor. Set stiffness, rest length and damping on the Elements step."), React.createElement("div", { style: { ...S.hint, marginBottom: 8 } }, elementScopeNote)), tool === "torsional" && React.createElement(React.Fragment, null, React.createElement(P, null, "Add a torsional spring or damper between two links or a link and the frame. It reacts to their relative angle. Set stiffness, rest angle and damping on Elements."), React.createElement("div", { style: { ...S.hint, marginBottom: 8 } }, elementScopeNote)), tool === "move" && React.createElement(P, null, "Drag a ", React.createElement("b", null, "joint"), " to move it. The joint travels a fifth of the pointer's distance, for fine control. A joint named by a dimension follows its dimensions. Turn on ", React.createElement("b", null, "Snap to grid"), " to land on the grid."), tool === "delete" && React.createElement(P, null, "Click a ", React.createElement("b", null, "joint"), " to delete it. Every link, dimension and spring that uses it is removed too, and so is any gear or cam mounted on its shaft. Undo restores it."), tool === "ground" && React.createElement(P, null, "Click a joint to fix it to the frame, or click it again to release it. Grounding turns a chain of bars into a mechanism: without it, every link floats and the assembly has three extra degrees of freedom. A link with every joint grounded becomes the frame (Link 1). That is optional: one or more grounded joints suffice."), joints.some((j) => j.type === "slider" && !j.ground) && React.createElement(React.Fragment, null, React.createElement("div", { style: S.secLabel }, "Pin-in-slot (rotating guide)"), React.createElement(P, null, "A free slider is a ", React.createElement("b", null, "pin riding in a slot machined into another link"), ", such as a crank-shaper's crank pin in its slotted rocker. Select the slotted link in the panel opposite. The slider's guide then rotates with it, producing Coriolis acceleration. If the link's joints do not define a line through the slider, one click adds a ", React.createElement("b", null, "guide point"), " to define it."))), step3 === "geometry" && (img ? React.createElement(P, null, "Calibrate the image scale, then add exact ", React.createElement("b", null, "driving dimensions"), ". Calibration changes displayed lengths without moving joints, keeping the traced overlay aligned. Dimensions refine the geometry.") : React.createElement(P, null, "Use ", React.createElement("b", null, "driving dimensions"), " to set exact lengths and angles. Image calibration scales a traced drawing.")), (step3 === "elements" || step3 === "drive") && (solution.ok ? React.createElement(P, null, "It solves. ", React.createElement("b", null, "5 Solve"), " shows positions, velocities, accelerations", dynamicsEligible ? ", and joint forces" : "", ".") : React.createElement(P, null, solveError(solution, joints, programNames))), step3 === "solve" && !solution.ok && !lastGoodSolutionRef.current && React.createElement(P, null, solveError(solution, joints, programNames)), React.createElement("div", { style: { ...S.hint, marginTop: 10, display: "flex", flexDirection: "column", gap: 6 } }, React.createElement("div", { style: { display: "flex", flexWrap: "wrap", gap: "4px 12px" } }, shortcutHints.map(([key, desc]) => React.createElement("span", { key }, React.createElement("b", { style: { color: T.text } }, key), " ", desc))), React.createElement("div", { style: { display: "flex", flexWrap: "wrap", gap: "4px 12px" } }, mouseHints.map(([key, desc]) => React.createElement("span", { key }, React.createElement("b", { style: { color: T.text } }, key), " ", desc)))), legendEl)))))));
+    ), step3 === "topology" && React.createElement(React.Fragment, null, tool === "pin" && React.createElement(P, null, "One click places a ", React.createElement("b", null, "pin"), ": a revolute hinge joining two bodies and removing two degrees of freedom."), tool === "slider" && React.createElement(P, null, "Two clicks place a ", React.createElement("b", null, "slider"), " and set its guide line. Ground it and the rail is fixed to the frame. Leave it free and it becomes a pin in another link's slot, assigned under ", React.createElement("b", null, "Pin-in-slot"), "."), tool === "gear" && React.createElement(React.Fragment, null, React.createElement(P, null, "A ", React.createElement("b", null, "gear"), " takes two clicks: fixed axis, then pitch radius. Then click the gear it ", React.createElement("b", null, "meshes with"), ", unless the radius already snapped onto one."), React.createElement(P, null, "The last click pairs the gear. Until paired, it removes no degree of freedom and appears amber.")), tool === "cam" && React.createElement(React.Fragment, null, React.createElement(P, null, "A ", React.createElement("b", null, "cam"), " takes two clicks: fixed shaft, then base-circle radius (a starting size the designer can override). Then click the ", React.createElement("b", null, "follower it drives"), ": a grounded slider or any joint on the follower arm."), React.createElement(P, null, "The last click pairs the cam. Until paired with a follower, it removes no degree of freedom and appears amber.")), tool === "rigid" && React.createElement(React.Fragment, null, React.createElement(P, null, "Select 2\u20134 joints in order, then ", React.createElement("b", null, "Finish link"), " to create a binary, ternary or quaternary rigid link. Links are numbered by creation order. Connect every joint into the mechanism."), React.createElement("div", { style: { ...S.hint, marginBottom: 8 } }, React.createElement("b", null, "Middle-click"), " the canvas, or press ", React.createElement("b", null, "Enter"), ", to finish a link (2+ joints picked) without moving the pointer off the drawing.")), tool === "linear" && React.createElement(React.Fragment, null, React.createElement(P, null, "Click two joints to connect them with a linear spring or damper. The second click commits it. It pulls or pushes along the line between them. Either joint may be a grounded pin, acting as a fixed anchor. Set stiffness, rest length and damping on the Elements step."), React.createElement("div", { style: { ...S.hint, marginBottom: 8 } }, elementScopeNote)), tool === "torsional" && React.createElement(React.Fragment, null, React.createElement(P, null, "Add a torsional spring or damper between two links or a link and the frame. It reacts to their relative angle. Set stiffness, rest angle and damping on Elements."), React.createElement("div", { style: { ...S.hint, marginBottom: 8 } }, elementScopeNote)), tool === "move" && React.createElement(P, null, "Drag a ", React.createElement("b", null, "joint"), " to move it. The joint travels a fifth of the pointer's distance, for fine control. A joint named by a dimension follows its dimensions. Turn on ", React.createElement("b", null, "Snap to grid"), " to land on the grid."), tool === "delete" && React.createElement(P, null, "Click a ", React.createElement("b", null, "joint"), " to delete it. Every link, dimension and spring that uses it is removed too, and so is any gear or cam mounted on its shaft. Undo restores it."), tool === "ground" && React.createElement(P, null, "Click a joint to fix it to the frame, or click it again to release it. Grounding turns a chain of bars into a mechanism: without it, every link floats and the assembly has three extra degrees of freedom. A link with every joint grounded becomes the frame (Link 1). That is optional: one or more grounded joints suffice."), joints.some((j) => j.type === "slider" && !j.ground) && React.createElement(React.Fragment, null, React.createElement("div", { style: S.secLabel }, "Pin-in-slot (rotating guide)"), React.createElement(P, null, "A free slider is a ", React.createElement("b", null, "pin riding in a slot machined into another link"), ", such as a crank-shaper's crank pin in its slotted rocker. Select the slotted link in the panel opposite. The slider's guide then rotates with it, producing Coriolis acceleration. If the link's joints do not define a line through the slider, one click adds a ", React.createElement("b", null, "guide point"), " to define it."), React.createElement(P, null, "Where two slotted links cross, select both. The pin then rides both slots and sits where they cross. It counts as two slider blocks pinned together. If nothing else connects the two slotted links, each one needs its own input on Drive."))), step3 === "geometry" && (img ? React.createElement(P, null, "Calibrate the image scale, then add exact ", React.createElement("b", null, "driving dimensions"), ". Calibration changes displayed lengths without moving joints, keeping the traced overlay aligned. Dimensions refine the geometry.") : React.createElement(P, null, "Use ", React.createElement("b", null, "driving dimensions"), " to set exact lengths and angles. Image calibration scales a traced drawing.")), (step3 === "elements" || step3 === "drive") && (solution.ok ? React.createElement(P, null, "It solves. ", React.createElement("b", null, "5 Solve"), " shows positions, velocities, accelerations", dynamicsEligible ? ", and joint forces" : "", ".") : React.createElement(P, null, solveError(solution, joints, programNames))), step3 === "solve" && !solution.ok && !lastGoodSolutionRef.current && React.createElement(P, null, solveError(solution, joints, programNames)), React.createElement("div", { style: { ...S.hint, marginTop: 10, display: "flex", flexDirection: "column", gap: 6 } }, React.createElement("div", { style: { display: "flex", flexWrap: "wrap", gap: "4px 12px" } }, shortcutHints.map(([key, desc]) => React.createElement("span", { key }, React.createElement("b", { style: { color: T.text } }, key), " ", desc))), React.createElement("div", { style: { display: "flex", flexWrap: "wrap", gap: "4px 12px" } }, mouseHints.map(([key, desc]) => React.createElement("span", { key }, React.createElement("b", { style: { color: T.text } }, key), " ", desc)))), legendEl)))))));
   }
 
   function steppedPlanetTrain(rpm = 100) {
@@ -39118,6 +39708,13 @@ ${+span.toPrecision(4)}, 0`;
   // ============================================================================
   //  BURMESTER CIRCLE-POINT CURVE (4-position motion generation)
   // ============================================================================
+  function postureScale(postures, p) {
+    let s = 0;
+    for (let i = 0; i < postures.length; i++) {
+      for (let j = i + 1; j < postures.length; j++) s = Math.max(s, vdist(postures[i].A, postures[j].A));
+    }
+    return s > 0 ? s : Math.hypot(p.x, p.y) || 1;
+  }
   function circlePointResidual(postures, p) {
     const W = postures.map(({ A, ang }) => vadd(A, vrot(p, ang)));
     const O = circle3(W[0], W[1], W[2]);
@@ -39209,7 +39806,8 @@ ${+span.toPrecision(4)}, 0`;
       }
     }
     let p = best || guess;
-    const h = 1e-4;
+    const L = postureScale(postures, guess);
+    const h = 2e-5 * L;
     for (let k = 0; k < 8; k++) {
       const r0 = circlePointResidual(postures, p);
       if (!r0) break;
@@ -39224,7 +39822,7 @@ ${+span.toPrecision(4)}, 0`;
       const next = { x: p.x - t * gx, y: p.y - t * gy };
       const moved = vdist(next, p);
       p = next;
-      if (moved < 1e-9) break;
+      if (moved < 2e-10 * L) break;
     }
     return p;
   }
@@ -39421,7 +40019,8 @@ ${+span.toPrecision(4)}, 0`;
     const projZ = projectToCircleCurve(pos4, pivZ, curve);
     const resW = circlePointResidual(pos4, projW);
     const resZ = circlePointResidual(pos4, projZ);
-    const bad = !resW || !resZ || !isFinite(resW.residual) || !isFinite(resZ.residual) || Math.abs(resW.residual) > 1e-3 || Math.abs(resZ.residual) > 1e-3;
+    const offCurve = (res, p) => Math.abs(res.residual) > 2e-4 * postureScale(pos4, p);
+    const bad = !resW || !resZ || !isFinite(resW.residual) || !isFinite(resZ.residual) || offCurve(resW, projW) || offCurve(resZ, projZ);
     if (bad) return { ok: false, reason: curve && curve.segsP.length ? "collinear" : "no-curve", n: n2 };
     const O2 = resW.O, O4 = resZ.O, Ws = resW.W, Zs = resZ.W;
     const a = vdist(O2, Ws[0]), c = vdist(O4, Zs[0]), b = vdist(Ws[0], Zs[0]);
@@ -41289,11 +41888,14 @@ ${+span.toPrecision(4)}, 0`;
     st.evals += used;
     return used;
   }
-  function nmConverged(st, tol) {
+  function nmConverged(st, tol, scale2 = null) {
     const { pts, d } = st;
     let spread = 0;
     for (let i = 1; i <= d; i++) {
-      for (let k = 0; k < d; k++) spread = Math.max(spread, Math.abs(pts[i].x[k] - pts[0].x[k]));
+      for (let k = 0; k < d; k++) {
+        const s = Math.abs(pts[i].x[k] - pts[0].x[k]) / (scale2 ? scale2[k] : 1);
+        if (s > spread) spread = s;
+      }
     }
     return spread < tol;
   }
@@ -41321,20 +41923,24 @@ ${+span.toPrecision(4)}, 0`;
     const five = n2 >= 5;
     const budget = opts.budget ?? (five ? 6e3 : 4e4);
     const curveSteps = opts.curveSteps ?? 72;
-    const starts = opts.starts ?? (five ? 14 : 28);
-    const d = five ? n2 - 1 : n2 + 3;
+    const starts = opts.starts ?? (five ? 14 : timing && n2 === 4 ? 56 : 28);
+    const nAng = timing && n2 === 4 ? 1 : n2 - 1;
+    const nPin = five ? 0 : timing ? 1 : 2;
+    const d = nAng + 2 * nPin;
     const span = pathSpan(points, n2);
     const buffer = makeCurveBuffer(curveSteps);
     const decode2 = (x) => {
       const phi = [phi0[0]];
-      for (let i = 0; i < n2 - 1; i++) phi.push(x[i]);
+      for (let i = 1; i < n2; i++) phi.push(i <= nAng ? x[i - 1] : phi0[i] ?? 0);
       if (five) return { phi, pivW: pivW0, pivZ: pivZ0 };
-      return { phi, pivW: { x: x[n2 - 1], y: x[n2] }, pivZ: { x: x[n2 + 1], y: x[n2 + 2] } };
+      const z = nAng + 2 * (nPin - 1);
+      return { phi, pivW: nPin === 2 ? { x: x[nAng], y: x[nAng + 1] } : pivW0, pivZ: { x: x[z], y: x[z + 1] } };
     };
     const encode2 = (phi, W, Z) => {
       const x = [];
-      for (let i = 1; i < n2; i++) x.push(phi[i] ?? 0);
-      if (!five) x.push(W.x, W.y, Z.x, Z.y);
+      for (let i = 1; i <= nAng; i++) x.push(phi[i] ?? 0);
+      if (nPin === 2) x.push(W.x, W.y);
+      if (nPin >= 1) x.push(Z.x, Z.y);
       return x;
     };
     const combos = !timing ? [[1, 1]] : n2 === 4 ? [[timingDir, 1], [timingDir, -1]] : [[timingDir, 1]];
@@ -41397,18 +42003,15 @@ ${+span.toPrecision(4)}, 0`;
     const seeds = [x0];
     for (let k = 0; k < starts - 1; k++) {
       const x = new Array(d);
-      for (let i = 0; i < n2 - 1; i++) x[i] = radicalInverse(k, HALTON_BASES[i % HALTON_BASES.length]) * 360 - 180;
-      if (!five) {
-        for (let i = 0; i < 4; i++) {
-          x[n2 - 1 + i] = (radicalInverse(k, HALTON_BASES[(n2 - 1 + i) % HALTON_BASES.length]) * 2.4 - 1.2) * span;
-        }
+      for (let i = 0; i < d; i++) {
+        const h = radicalInverse(k, HALTON_BASES[i % HALTON_BASES.length]);
+        x[i] = i < nAng ? h * 360 - 180 : (h * 2.4 - 1.2) * span;
       }
       seeds.push(x);
     }
     const step3 = new Array(d);
-    for (let i = 0; i < n2 - 1; i++) step3[i] = 25;
-    if (!five) for (let i = 0; i < 4; i++) step3[n2 - 1 + i] = 0.3 * span;
-    const tol = 1e-4 * span;
+    for (let i = 0; i < d; i++) step3[i] = i < nAng ? 25 : 0.3 * span;
+    const tolOf = step3.map((s, i) => i < nAng ? 25e-5 : 1e-4 * span);
     const maxIter = 130 * d;
     let si = 0, st = null;
     let best = { score: Infinity, x: x0.slice() };
@@ -41429,7 +42032,7 @@ ${+span.toPrecision(4)}, 0`;
           }
           nmIter(f, st);
           if (st.pts[0].f < best.score) best = { score: st.pts[0].f, x: st.pts[0].x.slice() };
-          if (st.iter >= maxIter || nmConverged(st, tol)) st = null;
+          if (st.iter >= maxIter || nmConverged(st, 1, tolOf)) st = null;
           if (deadline !== Infinity && performance.now() >= deadline) break;
         }
         return evals >= budget || si >= seeds.length && !st;
@@ -41457,9 +42060,6 @@ ${+span.toPrecision(4)}, 0`;
     return pathScore(r, pathSpan(points, n2));
   }
 
-  // ============================================================================
-  //  SIX OR MORE TIMED POINTS: LEAST SQUARES
-  // ============================================================================
   var NX = 10;
   function solveLinear2(A, b, n2) {
     for (let c = 0; c < n2; c++) {
@@ -41508,6 +42108,7 @@ ${+span.toPrecision(4)}, 0`;
     const m = 2 * ctx.n;
     let x = Float64Array.from(x0);
     let r = new Float64Array(m);
+    let calls = 1;
     if (!residuals(x, ctx, r)) return null;
     const sq = (v) => {
       let s = 0;
@@ -41522,6 +42123,7 @@ ${+span.toPrecision(4)}, 0`;
         const h = 1e-7 * (1 + Math.abs(x[i]));
         xt.set(x);
         xt[i] += h;
+        calls++;
         if (residuals(xt, ctx, rp)) for (let k = 0; k < m; k++) J[k][i] = (rp[k] - r[k]) / h;
         else for (let k = 0; k < m; k++) J[k][i] = 0;
       }
@@ -41545,6 +42147,7 @@ ${+span.toPrecision(4)}, 0`;
           continue;
         }
         for (let i = 0; i < NX; i++) xt[i] = x[i] + step3[i];
+        calls++;
         if (residuals(xt, ctx, rp)) {
           const c2 = sq(rp);
           if (c2 < cost) {
@@ -41554,7 +42157,7 @@ ${+span.toPrecision(4)}, 0`;
             cost = c2;
             lambda = Math.max(lambda * 0.3, 1e-12);
             improved = true;
-            if (rel < 1e-13) return { x, cost };
+            if (rel < 1e-13) return { x, cost, calls };
             break;
           }
         }
@@ -41562,7 +42165,7 @@ ${+span.toPrecision(4)}, 0`;
       }
       if (!improved) break;
     }
-    return { x, cost };
+    return { x, cost, calls };
   }
   function subsetsOf(n2) {
     const sets = [
@@ -41609,6 +42212,22 @@ ${+span.toPrecision(4)}, 0`;
     if (radius > 1e-10 * span) seeds.unshift(seed(radius, 0, 0, t0));
     return seeds;
   }
+  function subsetSeeds(points, idx, beta) {
+    const out = [];
+    const sub4 = idx.map((i) => ({ x: points[i].x, y: points[i].y, theta: points[i].theta ?? 0 }));
+    for (const c of timedFiveSolutions(sub4)) {
+      const A1 = { x: sub4[0].x + c.A1off.x, y: sub4[0].y + c.A1off.y };
+      const bx = c.B1off.x - c.A1off.x, by = c.B1off.y - c.A1off.y, den = bx * bx + by * by;
+      if (!(den > 0)) continue;
+      const px = -c.A1off.x, py = -c.A1off.y;
+      const u = (px * bx + py * by) / den, v = (py * bx - px * by) / den;
+      const psi0 = Math.atan2(c.O4.y - c.O2.y, c.O4.x - c.O2.x);
+      const tAtSubsetStart = Math.atan2(A1.y - c.O2.y, A1.x - c.O2.x);
+      const t0 = tAtSubsetStart - beta[idx[0]];
+      out.push([Math.log(c.a), Math.log(c.b), Math.log(c.c), Math.log(c.d), u, v, c.O2.x, c.O2.y, psi0, t0]);
+    }
+    return out;
+  }
   function evaluate2(x, ctx) {
     const g = decode(x);
     if (!(g.a > 0 && g.b > 0 && g.c > 0 && g.d > 0)) return null;
@@ -41640,20 +42259,7 @@ ${+span.toPrecision(4)}, 0`;
     const centroid = pts.reduce((a, p) => ({ x: a.x + p.x / n2, y: a.y + p.y / n2 }), { x: 0, y: 0 });
     const base2 = { n: n2, pts, beta, span, centroid, dir, quality: opts.quality };
     const seeds = fullTurnSeeds(base2);
-    for (const idx of subsetsOf(n2)) {
-      const sub4 = idx.map((i) => ({ x: pts[i].x, y: pts[i].y, theta: points[i].theta ?? 0 }));
-      for (const c of timedFiveSolutions(sub4)) {
-        const A1 = { x: sub4[0].x + c.A1off.x, y: sub4[0].y + c.A1off.y };
-        const bx = c.B1off.x - c.A1off.x, by = c.B1off.y - c.A1off.y, den = bx * bx + by * by;
-        if (!(den > 0)) continue;
-        const px = -c.A1off.x, py = -c.A1off.y;
-        const u = (px * bx + py * by) / den, v = (py * bx - px * by) / den;
-        const psi0 = Math.atan2(c.O4.y - c.O2.y, c.O4.x - c.O2.x);
-        const tAtSubsetStart = Math.atan2(A1.y - c.O2.y, A1.x - c.O2.x);
-        const t0 = tAtSubsetStart - beta[idx[0]];
-        seeds.push([Math.log(c.a), Math.log(c.b), Math.log(c.c), Math.log(c.d), u, v, c.O2.x, c.O2.y, psi0, t0]);
-      }
-    }
+    for (const idx of subsetsOf(n2)) seeds.push(...subsetSeeds(points, idx, beta));
     let best = null;
     for (const circuit of [1, -1]) {
       const ctx = { ...base2, circuit };
@@ -41720,9 +42326,6 @@ ${+span.toPrecision(4)}, 0`;
     };
   }
 
-  // ============================================================================
-  //  TARGET-CURVE MATCHING
-  // ============================================================================
   var NX_UNTIMED = 9;
   var NX_TIMED = 10;
   function decodeDesign(x, timed) {
@@ -41759,6 +42362,46 @@ ${+span.toPrecision(4)}, 0`;
     }
     return Math.max(span, 1e-3);
   };
+  var LM_REFINE = 4;
+  var coarseStepOf = (n2) => Math.max(1, Math.min(4, Math.floor(n2 / 12)));
+  var wrapPi3 = (a) => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
+  var wrapAngles = (x) => {
+    const y = Float64Array.from(x);
+    y[8] = wrapPi3(y[8]);
+    y[9] = wrapPi3(y[9]);
+    return y;
+  };
+  function lmContextOf(targets, span, centroid, step3) {
+    const idx = [];
+    for (let i = 0; i < targets.n; i += step3) idx.push(i);
+    const t0 = targets.thetas[0];
+    return {
+      n: idx.length,
+      span,
+      centroid,
+      pts: idx.map((i) => ({ x: targets.xs[i], y: targets.ys[i] })),
+      beta: idx.map((i) => (targets.thetas[i] - t0) * Math.PI / 180)
+    };
+  }
+  function spreadSubsets(n2, closed) {
+    const sets = closed ? [0, 0.25, 0.5, 0.75].map((o) => Array.from({ length: 5 }, (_, j) => Math.round((o + j) * n2 / 5) % n2)) : [[0, 0.25, 0.5, 0.75, 1], [0.05, 0.3, 0.5, 0.7, 0.95], [0, 0.15, 0.4, 0.65, 0.9], [0.1, 0.35, 0.6, 0.85, 1]].map((f) => f.map((v) => Math.round(v * (n2 - 1))));
+    const seen = new Set();
+    return sets.filter((s) => {
+      const k = s.join();
+      if (seen.has(k) || new Set(s).size < 5) return false;
+      seen.add(k);
+      return true;
+    });
+  }
+  function distinctFits(fits) {
+    const out = [];
+    for (const f of fits) {
+      const x = wrapAngles(f.x);
+      if (out.some((g) => g.circuit === f.circuit && x.every((v, i) => Math.abs(v - g.xw[i]) < 1e-3))) continue;
+      out.push({ ...f, xw: x });
+    }
+    return out;
+  }
   function scoreSweep(buf, ctx, geom, runs, worst) {
     const { targets, span, centroid, requireRotatable, timed, dir } = ctx;
     const dev = timed ? timedDeviation(buf, targets, geom.theta0, span) : pathDeviationTwoSided(buf, targets, span, ctx.closed);
@@ -41831,8 +42474,14 @@ ${+span.toPrecision(4)}, 0`;
     const CR = opts.CR ?? 0.9;
     const polishCount = opts.polish ?? 6;
     const deShare = opts.deShare ?? 0.7;
+    const seededIslands = timed ? opts.seededIslands ?? 2 : 0;
+    const allIslands = islands + seededIslands;
+    let lmSpent = 0;
+    const spent = () => stage === "lm" ? evals : lmSpent;
     const perIslandDE = Math.max(pop * 4, Math.floor(budget * deShare / islands));
     const perIslandPolish = Math.max(pop, Math.floor(budget * (1 - deShare) / islands));
+    const runBudget = budget + Math.ceil(budget * seededIslands / islands);
+    const limit = () => runBudget + spent();
     const clamp2 = (v, i) => v < lo[i] ? lo[i] : v > hi[i] ? hi[i] : v;
     let bestX = null, bestF = Infinity;
     const noteBest = (x, f) => {
@@ -41841,9 +42490,55 @@ ${+span.toPrecision(4)}, 0`;
         bestX = Float64Array.from(x);
       }
     };
+    const lmFull = timed ? lmContextOf(targets, span, centroid, 1) : null;
+    const lmCoarse = timed ? lmContextOf(targets, span, centroid, coarseStepOf(targets.n)) : null;
+    const lmCharge = (calls, c) => {
+      evals += Math.max(1, Math.ceil(calls * c.n / (2 * curveSteps)));
+    };
+    let lmQueue = null, lmRefining = false;
+    const lmCoarseFits = [], lmSeeds = [];
+    const lmStep = () => {
+      if (!lmQueue) {
+        const pts = Array.from({ length: targets.n }, (_, i) => ({ x: targets.xs[i], y: targets.ys[i], theta: targets.thetas[i] }));
+        const seeds = fullTurnSeeds(lmFull);
+        for (const idx of spreadSubsets(targets.n, ctx.closed)) {
+          seeds.push(...subsetSeeds(pts, idx, lmFull.beta));
+          evals += 150;
+        }
+        lmQueue = [];
+        for (const circuit of [1, -1]) for (const x of seeds) lmQueue.push({ x, circuit });
+        return;
+      }
+      if (lmQueue.length) {
+        const { x, circuit } = lmQueue.shift();
+        const c = lmRefining ? lmFull : lmCoarse;
+        const f = levenbergMarquardt(x, { ...c, circuit }, lmRefining ? 80 : 30);
+        if (!f) {
+          evals += 1;
+          return;
+        }
+        lmCharge(f.calls, c);
+        if (!lmRefining) {
+          lmCoarseFits.push({ x: f.x, cost: f.cost, circuit });
+          return;
+        }
+        const xs = wrapAngles(f.x), fs = evaluate3(xs);
+        noteBest(xs, fs);
+        lmSeeds.push({ x: xs, f: fs });
+        return;
+      }
+      if (!lmRefining) {
+        lmRefining = true;
+        lmQueue = distinctFits(lmCoarseFits.sort((a, b) => a.cost - b.cost)).slice(0, LM_REFINE).map((f) => ({ x: f.x, circuit: f.circuit }));
+        return;
+      }
+      lmSeeds.sort((a, b) => a.f - b.f);
+      lmSpent = evals;
+      stage = "next";
+    };
     const nmStep = [];
     for (let i = 0; i < nx; i++) nmStep.push(0.04 * (hi[i] - lo[i]));
-    let isl = -1, stage = "next", rngI = null;
+    let isl = -1, stage = timed ? "lm" : "next", rngI = null;
     let X = null, fx = null, seeded = 0, bi = 0, gi = 0, gens = 0;
     let deUntil = 0, polishUntil = 0, polishOrder = null, pk = 0, nm = null;
     const haltonInto = (v, k, off) => {
@@ -41853,7 +42548,7 @@ ${+span.toPrecision(4)}, 0`;
     };
     const startIsland = () => {
       isl++;
-      if (isl >= islands) {
+      if (isl >= allIslands) {
         stage = "done";
         return;
       }
@@ -41864,6 +42559,9 @@ ${+span.toPrecision(4)}, 0`;
         const v = new Float64Array(nx);
         haltonInto(v, k, isl * pop);
         X.push(v);
+      }
+      if (isl >= islands) {
+        for (let j = isl - islands, slot = 0; j < lmSeeds.length && slot < pop; j += seededIslands, slot++) X[slot] = Float64Array.from(lmSeeds[j].x);
       }
       seeded = 0;
       bi = 0;
@@ -41915,12 +42613,13 @@ ${+span.toPrecision(4)}, 0`;
       gi = (gi + 1) % pop;
       if (gi === 0 && ++gens % 40 === 0 && collapsed()) reseed();
     };
+    let resultCache = null;
     return {
       get evals() {
         return evals;
       },
       get progress() {
-        return Math.min(1, evals / budget);
+        return Math.min(1, evals / limit());
       },
       get stage() {
         return stage;
@@ -41930,7 +42629,11 @@ ${+span.toPrecision(4)}, 0`;
       },
       run(chunk) {
         const stop2 = evals + chunk;
-        while (evals < stop2 && evals < budget && stage !== "done") {
+        while (evals < stop2 && evals < limit() && stage !== "done") {
+          if (stage === "lm") {
+            lmStep();
+            continue;
+          }
           if (stage === "next") {
             startIsland();
             continue;
@@ -41966,12 +42669,24 @@ ${+span.toPrecision(4)}, 0`;
           noteBest(nm.pts[0].x, nm.pts[0].f);
           if (nm.iter >= 80 * nx || nmConverged(nm, 1e-9 * span)) nm = null;
         }
-        if (evals >= budget) stage = "done";
+        if (evals >= limit()) stage = "done";
         return stage === "done";
       },
 
       result() {
-        return bestX ? finalize(bestX, ctx, bestF) : null;
+        if (!bestX) return null;
+        if (resultCache && resultCache.evals === evals) return resultCache.r;
+        let r = finalize(bestX, ctx, bestF);
+        if (timed && r) {
+          for (const circuit of [1, -1]) {
+            const f = levenbergMarquardt(bestX, { ...lmFull, circuit });
+            if (!f) continue;
+            const p = finalize(wrapAngles(f.x), ctx, bestF);
+            if (p && p.score < r.score) r = p;
+          }
+        }
+        resultCache = { evals, r };
+        return r;
       }
     };
   }
@@ -42943,7 +43658,59 @@ ${+span.toPrecision(4)}, 0`;
     if (closed) out.pop();
     return out;
   }
-  function drawnTargetDoc(ctrl, segs, closed) {
+  var SPAN_TURN = 360;
+  var SPAN_OPEN_DEFAULT = 180;
+  var SPAN_TOL = 0.01;
+  var polyLength = (pts) => {
+    let s = 0;
+    for (let i = 1; i < pts.length; i++) s += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+    return s;
+  };
+  var segLengths = (ctrl, segs, closed) => curvePieces(ctrl, segs, closed).map(polyLength);
+  function defaultSpans(ctrl, segs, closed, total = closed ? SPAN_TURN : SPAN_OPEN_DEFAULT) {
+    const lens = segLengths(ctrl, segs, closed);
+    const L = lens.reduce((a, b) => a + b, 0);
+    if (!lens.length) return [];
+    const r1 = (v) => Math.round(v * 10) / 10;
+    const spans = lens.map((l) => L > 0 ? r1(total * l / L) : r1(total / lens.length));
+    const big = lens.indexOf(Math.max(...lens));
+    spans[big] = r1(total - spans.reduce((a, s, i) => i === big ? a : a + s, 0));
+    return spans;
+  }
+  function spanCheck(spans, closed) {
+    const sum = spans.reduce((a, b) => a + b, 0);
+    if (spans.some((s) => !(s > 0))) return { ok: false, sum, reason: "positive" };
+    if (closed && Math.abs(sum - SPAN_TURN) > SPAN_TOL) return { ok: false, sum, reason: "closed" };
+    if (!closed && sum >= SPAN_TURN) return { ok: false, sum, reason: "open" };
+    return { ok: true, sum, reason: null };
+  }
+  function timingFor(timing, ctrl, segs, closed) {
+    if (!timing) return null;
+    const m = segCount(ctrl.length, closed);
+    const spans = Array.isArray(timing.spans) && timing.spans.length === m && timing.spans.every((s) => typeof s === "number" && isFinite(s)) ? timing.spans.slice() : defaultSpans(ctrl, segs, closed);
+    return { spans, dir: timing.dir === -1 ? -1 : 1 };
+  }
+  var wrap3603 = (d) => (d % 360 + 360) % 360;
+  function timedPts(pts, ctrl, segs, closed, timing) {
+    const lens = segLengths(ctrl, segs, closed);
+    const L = lens.reduce((a, b) => a + b, 0);
+    const m = pts.length;
+    const denom = closed ? m : m - 1;
+    if (!(L > 0) || !(denom > 0)) return pts;
+    let k = 0, f0 = 0, c0 = 0;
+    return pts.map((p, i) => {
+      const f = i / denom;
+      while (k < lens.length - 1 && f > f0 + lens[k] / L) {
+        f0 += lens[k] / L;
+        c0 += timing.spans[k];
+        k++;
+      }
+      const w = lens[k] / L;
+      const t = w > 0 ? Math.min(1, Math.max(0, (f - f0) / w)) : 0;
+      return { ...p, theta: wrap3603(timing.dir * (c0 + t * timing.spans[k])) };
+    });
+  }
+  function drawnTargetDoc(ctrl, segs, closed, timing = null) {
     if (!ctrl || ctrl.length < 2) return null;
     const S = segsFor(segs, ctrl.length);
     const spline = allSpline(S);
@@ -42951,12 +43718,12 @@ ${+span.toPrecision(4)}, 0`;
     if (!dense) return null;
     const meta = { source: "draw", label: spline ? "Hand-drawn spline" : "Hand-drawn curve", ctrl: ctrl.map((p) => ({ x: p.x, y: p.y })) };
     if (!spline || S.some((s) => s.bulge != null)) meta.segs = S.map((s) => s.bulge != null ? { type: s.type, bulge: s.bulge } : { type: s.type });
-    return { ...dense, meta };
+    const tm = timingFor(timing, ctrl, S, closed);
+    if (!tm) return { ...dense, meta };
+    meta.timing = tm;
+    return { ...dense, pts: timedPts(dense.pts, ctrl, S, closed, tm), meta };
   }
 
-  // ============================================================================
-  //  PATH GENERATION EXAMPLES
-  // ============================================================================
   var EXAMPLE_ANALYZER_TRACE = {
     "kind": "path",
     "version": 1,
@@ -43113,6 +43880,12 @@ ${+span.toPrecision(4)}, 0`;
       "label": "Limacon with inner loop (r = 1.0 + 1.6 cos theta) -- synthetic target curve, untimed"
     }
   };
+  var EXAMPLE_TIMED_DRAWING = (() => {
+    const ctrl = [{ x: 2, y: 0 }, { x: -2, y: 0 }, { x: -2.35, y: 0.09 }, { x: -1.5, y: 0.64 }, { x: 1.5, y: 0.64 }, { x: 2.35, y: 0.09 }];
+    const segs = ctrl.map((_, i) => ({ type: i === 0 ? "line" : "spline" }));
+    const doc2 = drawnTargetDoc(ctrl, segs, true, { spans: [180, 35, 35, 40, 35, 35], dir: 1 });
+    return { ...doc2, meta: { ...doc2.meta, label: "Straight stroke over half a turn, timed per segment" } };
+  })();
   var PATH_EXAMPLES = [
     {
       name: "Coupler trace (timed)",
@@ -43123,11 +43896,17 @@ ${+span.toPrecision(4)}, 0`;
       name: "Lima\xE7on curve (untimed)",
       blurb: "A hand-authored lima\xE7on with an inner loop, untimed. Path generation has to find timing as well as shape.",
       doc: EXAMPLE_TARGET_CURVE
+    },
+    {
+      name: "Straight stroke (timed)",
+      blurb: "A drawn curve: a straight stroke over half a crank turn, then a return lobe. Each segment has its own crank angle.",
+      doc: EXAMPLE_TIMED_DRAWING
     }
   ];
   var PATH_SUMMARIES = {
     "Coupler trace (timed)": "A coupler-point trace from the analyzer, with the crank angle at every point.",
-    "Lima\xE7on curve (untimed)": "A lima\xE7on with an inner loop and no timing. Path generation finds the timing too."
+    "Lima\xE7on curve (untimed)": "A lima\xE7on with an inner loop and no timing. Path generation finds the timing too.",
+    "Straight stroke (timed)": "A straight stroke over half a crank turn, then a return lobe. Each segment has its own crank angle."
   };
   var PATH_EXAMPLE_GROUPS = [["Target curves", PATH_EXAMPLES.map((e) => ({ ...e, summary: PATH_SUMMARIES[e.name] }))]];
 
@@ -43946,28 +44725,55 @@ ${+span.toPrecision(4)}, 0`;
       }
     );
   };
-  var SegmentTable = ({ T, ctrl, segs, closed, onType, onRadius, onHover, maxHeight = 220 }) => {
+  var SpanCell = ({ v, on, label }) => {
+    const num7 = useNumRaw(v, on);
+    return React.createElement(
+      "input",
+      {
+        type: "number",
+        className: "no-spin",
+        step: "any",
+        "aria-label": label,
+        ...num7,
+        style: { width: "100%", boxSizing: "border-box", padding: "3px 6px", fontSize: 12, fontVariantNumeric: "tabular-nums" }
+      }
+    );
+  };
+  var SegmentTable = ({ T, ctrl, segs, closed, onType, onRadius, onHover, spans = null, onSpan, sumBad = false, maxHeight = 220 }) => {
     useEffect(() => () => onHover?.(null), [onHover]);
     const n2 = ctrl.length;
+    const timed = Array.isArray(spans);
     const head = { fontSize: 10, color: T.textMuted, fontWeight: 600, textAlign: "left", padding: "4px 4px 3px", background: T.panel, position: "sticky", top: 0, zIndex: 1 };
     const field = { width: "100%", boxSizing: "border-box", padding: "3px 4px", fontSize: 12 };
+    const foot = { position: "sticky", bottom: 0, background: T.panel, padding: "4px 2px 2px", borderTop: `1px solid ${T.rowBorder}` };
+    const sum = timed ? spans.reduce((a, b) => a + b, 0) : 0;
     return React.createElement(
       "div",
       {
         style: { maxHeight, overflowY: "auto", border: `1px solid ${T.border2}`, borderRadius: 4, padding: "0 4px 2px", background: T.panel },
         onPointerLeave: () => onHover?.(null)
       },
-      React.createElement("table", { style: { width: "100%", borderCollapse: "collapse", tableLayout: "fixed" } }, React.createElement("thead", null, React.createElement("tr", null, React.createElement("th", { scope: "col", style: { ...head, width: 44, textAlign: "center", padding: "4px 0 3px" } }, "from"), React.createElement("th", { scope: "col", style: head }, "type"), React.createElement("th", { scope: "col", style: head }, "radius"))), React.createElement("tbody", null, Array.from({ length: segCount(n2, closed) }, (_, i) => {
+      React.createElement("table", { style: { width: "100%", borderCollapse: "collapse", tableLayout: "fixed" } }, React.createElement("thead", null, React.createElement("tr", null, React.createElement("th", { scope: "col", style: { ...head, width: timed ? 38 : 44, textAlign: "center", padding: "4px 0 3px" } }, "from"), React.createElement("th", { scope: "col", style: timed ? { ...head, width: 62 } : head }, "type"), React.createElement("th", { scope: "col", style: head }, "radius"), timed && React.createElement("th", { scope: "col", style: { ...head, width: 44 }, title: "Crank angle the segment takes" }, "\u0394\u03B8", React.createElement(Sub, null, "2"), "\xB0"))), React.createElement("tbody", null, Array.from({ length: segCount(n2, closed) }, (_, i) => {
         const s = segs[i], [a, b] = segEnds(ctrl, i), to = (i + 1) % n2 + 1;
-        return React.createElement("tr", { key: i, onPointerEnter: () => onHover?.(i) }, React.createElement("td", { style: { padding: "0 0 2px", fontSize: 10, color: T.textMuted, textAlign: "center", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" } }, i + 1, " \u2192 ", to), React.createElement("td", { style: { padding: "0 2px 2px" } }, React.createElement("select", { value: s.type, onChange: (e) => onType(i, e.target.value), "aria-label": `Segment from point ${i + 1} to point ${to}, type`, style: field }, SEG_LABELS.map(([k, l]) => React.createElement("option", { key: k, value: k }, l)))), React.createElement("td", { style: { padding: "0 2px 2px" } }, s.type === "arc" ? React.createElement(
+        return React.createElement("tr", { key: i, onPointerEnter: () => onHover?.(i) }, React.createElement("td", { style: { padding: "0 0 2px", fontSize: 10, color: T.textMuted, textAlign: "center", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" } }, i + 1, " \u2192 ", to), React.createElement("td", { style: { padding: "0 2px 2px" } }, React.createElement(
+          "select",
+          {
+            value: s.type,
+            onChange: (e) => onType(i, e.target.value),
+            "aria-label": `Segment from point ${i + 1} to point ${to}, type`,
+            style: field,
+            className: timed ? "select-tight" : void 0
+          },
+          SEG_LABELS.map(([k, l]) => React.createElement("option", { key: k, value: k }, l))
+        )), React.createElement("td", { style: { padding: "0 2px 2px" } }, s.type === "arc" ? React.createElement(
           RadiusCell,
           {
             radius: +arcRadius(a, b, s.bulge).toFixed(4),
             label: `Segment from point ${i + 1} to point ${to}, radius`,
             onCommit: (v) => onRadius(i, v)
           }
-        ) : React.createElement("span", { style: { display: "block", fontSize: 12, color: T.textMuted, paddingLeft: 7 } }, "\u2014")));
-      })))
+        ) : React.createElement("span", { style: { display: "block", fontSize: 12, color: T.textMuted, paddingLeft: 7 } }, "\u2014")), timed && React.createElement("td", { style: { padding: "0 2px 2px" } }, React.createElement(SpanCell, { v: spans[i], on: (v) => onSpan(i, v), label: `Segment from point ${i + 1} to point ${to}, crank angle` })));
+      })), timed && React.createElement("tfoot", null, React.createElement("tr", null, React.createElement("th", { scope: "row", style: { ...foot, fontSize: 10, fontWeight: 600, color: T.textMuted, textAlign: "center", padding: "4px 0 2px" } }, "sum"), React.createElement("td", { style: foot }), React.createElement("td", { style: foot }), React.createElement("td", { style: { ...foot, paddingLeft: 9, fontSize: 12, fontVariantNumeric: "tabular-nums", color: sumBad ? T.red : T.textSub, fontWeight: sumBad ? 700 : 400 } }, +sum.toFixed(2), "\xB0"))))
     );
   };
 
@@ -44481,6 +45287,7 @@ ${+span.toPrecision(4)}, 0`;
     const [pathSub, setPathSub] = useState("points");
     const [pathTarget, setPathTarget] = useState(null);
     const targetTimed = useMemo(() => isTimed(pathTarget), [pathTarget]);
+    const [pathMatchTiming, setPathMatchTiming] = useState(false);
     const [pathInferRef, setPathInferRef] = useState(false);
     const [pathResample, setPathResample] = useState(PATH_MATCH_TARGETS);
     const [pathEffort, setPathEffort] = useState("normal");
@@ -44495,23 +45302,38 @@ ${+span.toPrecision(4)}, 0`;
     const pathDraftActive = mode === "path" && pathSub === "target" && pathDraft !== null;
     const pathDrawingActive = pathDraftActive && pathDrawArmed;
     const drawFinalizedRef = useRef(false);
-    const drawnTarget = (ctrl, closed, segs) => drawnTargetDoc(ctrl, segs, closed);
+    const drawnTarget = (ctrl, closed, segs, timing = null) => drawnTargetDoc(ctrl, segs, closed, timing);
     const pathCtrl = pathTarget && pathTarget.meta.source === "draw" && pathTarget.meta.ctrl ? pathTarget.meta.ctrl : null;
     const sampledTarget = pathTarget && !pathCtrl;
     const pathSegs = useMemo(() => pathCtrl ? segsFor(pathTarget.meta.segs, pathCtrl.length) : null, [pathTarget, pathCtrl]);
     const setCtrlPt = (i, p) => {
       setPathTarget((d) => {
         if (!d || !d.meta.ctrl) return d;
-        return drawnTarget(d.meta.ctrl.map((q, j) => j === i ? { ...q, ...p } : q), d.closed, d.meta.segs) || d;
+        return drawnTarget(d.meta.ctrl.map((q, j) => j === i ? { ...q, ...p } : q), d.closed, d.meta.segs, d.meta.timing) || d;
       });
       setPathMatch(null);
     };
     const setTargetSegs = (fn) => {
       setPathTarget((d) => {
         if (!d || !d.meta.ctrl) return d;
-        return drawnTarget(d.meta.ctrl, d.closed, fn(d.meta.ctrl, segsFor(d.meta.segs, d.meta.ctrl.length), d.closed)) || d;
+        return drawnTarget(d.meta.ctrl, d.closed, fn(d.meta.ctrl, segsFor(d.meta.segs, d.meta.ctrl.length), d.closed), d.meta.timing) || d;
       });
       setPathMatch(null);
+    };
+    const setTargetTiming = (fn) => {
+      setPathTarget((d) => {
+        if (!d || !d.meta.ctrl) return d;
+        const S2 = segsFor(d.meta.segs, d.meta.ctrl.length);
+        const t = timingFor(d.meta.timing || { dir: 1 }, d.meta.ctrl, S2, d.closed);
+        return drawnTarget(d.meta.ctrl, d.closed, d.meta.segs, fn(t, d.meta.ctrl, S2, d.closed)) || d;
+      });
+      setPathMatch(null);
+    };
+    const pathSpans = pathCtrl && pathTarget.meta.timing ? pathTarget.meta.timing : null;
+    const pathSpanCheck = useMemo(() => pathSpans ? spanCheck(pathSpans.spans, !!pathTarget.closed) : null, [pathSpans, pathTarget]);
+    const toggleMatchTiming = (on) => {
+      if (on && pathCtrl && !pathTarget.meta.timing) setTargetTiming((t) => t);
+      setPathMatchTiming(on);
     };
     const newSeg = (ctrl, segs, i, closed) => newSegType === "arc" ? { type: "arc", bulge: newArcBulge(ctrl, segs, i, closed) } : { type: newSegType };
     const segsWithPoint = (pts, segs, p) => {
@@ -44558,7 +45380,8 @@ ${+span.toPrecision(4)}, 0`;
     const finalizePathDraft = (closedOverride) => {
       if (!pathDraft || pathDraft.length < 2) return;
       const closed = typeof closedOverride === "boolean" ? closedOverride : pathDraftClosed;
-      const t = drawnTarget(pathDraft, closed, closed && !pathDraftClosed ? segsClosed(pathDraft, pathDraftSegs) : pathDraftSegs);
+      const timing = pathCtrl && pathTarget.meta.timing || (pathMatchTiming ? { dir: 1 } : null);
+      const t = drawnTarget(pathDraft, closed, closed && !pathDraftClosed ? segsClosed(pathDraft, pathDraftSegs) : pathDraftSegs, timing);
       if (!t) return;
       drawFinalizedRef.current = true;
       setPathTarget(t);
@@ -44784,7 +45607,7 @@ ${+span.toPrecision(4)}, 0`;
       }
     }, [mode, pathSub, fitInputs, pathPhi, pathPivW, pathPivZ, pathTimingBranch, savedPathSolution, pathInferRef, pathResample]);
     const pathActive = useMemo(() => pathSub === "target" ? pathMatch ? pathMatch.result : { ok: false, reason: pathTarget ? "not-matched" : "no-target", n: 0 } : pathResult, [pathSub, pathMatch, pathTarget, pathResult]);
-    const matchTimed = pathTiming && targetTimed;
+    const matchTimed = pathMatchTiming && targetTimed;
     useLayoutEffect(() => {
       setPathMatch(null);
       if (optKindRef.current === "match" && optRef.current) {
@@ -45057,7 +45880,7 @@ ${+span.toPrecision(4)}, 0`;
       if (mode === "dwell") return dwellResult && dwellResult.result.ok ? wrap(rad2(dwellAngle)) : null;
       return null;
     }, [mode, guidanceMech, guidanceResult, pathActive, functionResult, qrGeneric, qrMech, sliderResult, dwellResult, dwellAngle]);
-    const crankDir = mode === "path" && pathTiming ? pathSub === "target" ? pathActive.ok && pathActive.dir === -1 ? -1 : 1 : pathTimingDir : mode === "function" && fgT2b < fgT2a ? -1 : 1;
+    const crankDir = mode === "path" && (pathSub === "target" ? matchTimed : pathTiming) ? pathSub === "target" ? pathActive.ok && pathActive.dir === -1 ? -1 : 1 : pathTimingDir : mode === "function" && fgT2b < fgT2a ? -1 : 1;
     const [homeSeen, setHomeSeen] = useState(null);
     if (!Object.is(home, homeSeen)) {
       setHomeSeen(home);
@@ -45987,6 +46810,7 @@ ${+span.toPrecision(4)}, 0`;
       pathDraftClosed,
       pathDrawArmed,
       pathTiming,
+      matchTimed,
       selectedFitIndex,
       functionResult,
       sliderResult,
@@ -46719,7 +47543,7 @@ ${+span.toPrecision(4)}, 0`;
       }
       ctx.font = "600 11px ui-monospace,monospace,sans-serif";
       const dev = r.deviation;
-      const tag = `Target-curve match \xB7 ${pathTargetDoc ? pathTargetDoc.pts.length : 0} pts` + (dev ? ` \xB7 RMS ${fmt2(100 * dev.rmsFrac, 2)}% of span \xB7 max ${fmt2(100 * dev.maxFrac, 2)}%` : "") + (pathTiming && isTimed(pathTargetDoc || { pts: [] }) ? " \xB7 timed" : "");
+      const tag = `Target-curve match \xB7 ${pathTargetDoc ? pathTargetDoc.pts.length : 0} pts` + (dev ? ` \xB7 RMS ${fmt2(100 * dev.rmsFrac, 2)}% of span \xB7 max ${fmt2(100 * dev.maxFrac, 2)}%` : "") + (matchTimed ? " \xB7 timed" : "");
       const tw = ctx.measureText(tag).width;
       ctx.fillStyle = T.canvasTagBg;
       roundRect2(ctx, 8, 8, tw + 12, 22, 3);
@@ -47472,6 +48296,7 @@ ${+span.toPrecision(4)}, 0`;
 
       pathSub,
       pathTarget,
+      pathMatchTiming,
       pathInferRef,
       pathResample,
       pathEffort,
@@ -47552,6 +48377,7 @@ ${+span.toPrecision(4)}, 0`;
       pathTimingBranch: setPathTimingBranch,
       pathSub: setPathSub,
       pathTarget: setPathTarget,
+      pathMatchTiming: setPathMatchTiming,
       pathInferRef: setPathInferRef,
       pathResample: setPathResample,
       pathEffort: setPathEffort,
@@ -47657,6 +48483,7 @@ ${+span.toPrecision(4)}, 0`;
       setPathTimingBranch(data.pathTimingBranch === -1 ? -1 : 1);
       setPathSub(data.pathSub === "target" ? "target" : "points");
       setPathTarget(data.pathTarget ? readPathDoc(data.pathTarget) : null);
+      setPathMatchTiming(typeof data.pathMatchTiming === "boolean" ? data.pathMatchTiming : data.pathTiming === true);
       setPathMatch(null);
       setPathInferRef(data.pathInferRef ?? false);
       setPathResample(typeof data.pathResample === "number" ? data.pathResample : PATH_MATCH_TARGETS);
@@ -47750,6 +48577,7 @@ ${+span.toPrecision(4)}, 0`;
       savedPathSolution,
       pathSub,
       pathTarget,
+      pathMatchTiming,
       pathInferRef,
       pathResample,
       pathEffort,
@@ -47930,8 +48758,9 @@ ${+span.toPrecision(4)}, 0`;
       setOptBusy(true);
       setOptProgress(0);
     };
+    const timingBlocked = matchTimed && !!pathSpanCheck && !pathSpanCheck.ok;
     const runPathMatch = () => {
-      if (optBusy || mode !== "path" || !pathTargets) return;
+      if (optBusy || mode !== "path" || !pathTargets || timingBlocked) return;
       optKindRef.current = "match";
       optRef.current = createPathMatcher(pathTargetDoc, pathTargets, {
         timing: matchTimed,
@@ -48194,6 +49023,7 @@ ${+span.toPrecision(4)}, 0`;
       setPathSub("target");
       drawFinalizedRef.current = false;
       setPathTarget(doc2);
+      setPathMatchTiming(isTimed(doc2));
       setPathMatch(null);
       setTheta2(home ?? 0);
       setPlaying(false);
@@ -48251,6 +49081,27 @@ ${+span.toPrecision(4)}, 0`;
       if (!activeResult.ok) setPlaying(false);
     }, [activeResult.ok]);
     const secHead = (label, color, info) => React.createElement(SectionHeader, { T, label, color, info });
+    const spansShown = matchTimed && !!pathSpans;
+    const matchTimingCheck = React.createElement(
+      WithInfo,
+      {
+        T,
+        name: "the timing",
+        style: { marginBottom: spansShown ? 8 : 10 },
+        info: React.createElement(InfoParas, null, pathCtrl ? React.createElement(React.Fragment, null, React.createElement("div", null, "Each segment takes its own crank angle \u0394\u03B8\u2082. The coupler point moves at constant speed along each segment. The fit compares each target point with the coupler point at that crank angle. Only the angle differences are matched, so the fit sets \u03B8\u2082 at point 1."), React.createElement("div", null, "A closed curve takes one full turn: its angles add up to 360\xB0. An open curve takes less than one turn. Constant speed sets each angle in proportion to segment length.")) : React.createElement("div", null, "Each curve point carries a crank angle. With the timing on, the coupler point must reach each point at its own crank angle. With it off, the coupler point only has to pass near the points."))
+      },
+      React.createElement(
+        Check3,
+        {
+          T,
+          label: "Match the timing",
+          v: pathMatchTiming,
+          disabled: optBusy,
+          on: toggleMatchTiming,
+          title: pathCtrl ? "Give each segment its own crank angle" : "Match each point at its own crank angle"
+        }
+      )
+    );
     const recoveryCard = recovery && React.createElement(
       RecoveryOffer,
       {
@@ -48616,7 +49467,17 @@ ${+span.toPrecision(4)}, 0`;
         title: "Use this curve as the target curve"
       },
       "Done"
-    ))) : pathTarget ? React.createElement(React.Fragment, null, React.createElement("div", { style: { fontSize: 11.5, color: T.textMuted, marginBottom: 10, lineHeight: 1.4 } }, pathTarget.pts.length, " points in", pathTarget.meta.source === "analyzer" ? " from the analyzer" : pathTarget.meta.source === "draw" ? " from your drawing" : "", targetTimed ? ", timed" : ", untimed", pathTarget.units ? ` \xB7 ${fmt2(pathTarget.units.scaleFactor, 4)} ${pathTarget.units.unitLabel}/unit` : "", ".", " ", "Resampled to ", pathTargetDoc ? pathTargetDoc.pts.length : 0, " evenly spaced along its length."), pathCtrl && React.createElement(React.Fragment, null, React.createElement("div", { style: S.secLabel }, "Curve points"), React.createElement("div", { style: { fontSize: 11.5, color: T.textMuted, marginBottom: 8, lineHeight: 1.4 } }, "The curve passes through these points. Drag them on the canvas or edit them here. The canvas values button shows their coordinates."), React.createElement("div", { style: { marginBottom: 12 } }, React.createElement(PointTable, { T, pts: pathCtrl, onSet: setCtrlPt })), React.createElement("div", { style: S.secLabel }, "Segments"), React.createElement("div", { style: { fontSize: 11.5, color: T.textMuted, marginBottom: 8, lineHeight: 1.4 } }, "Each segment is a spline, a straight line or a circular arc. Set an arc's radius here, or drag the ring at its middle on the canvas."), React.createElement("div", { style: { marginBottom: 12 } }, React.createElement(
+    ))) : pathTarget ? React.createElement(React.Fragment, null, React.createElement("div", { style: { fontSize: 11.5, color: T.textMuted, marginBottom: 10, lineHeight: 1.4 } }, pathTarget.pts.length, " points in", pathTarget.meta.source === "analyzer" ? " from the analyzer" : pathTarget.meta.source === "draw" ? " from your drawing" : "", targetTimed ? ", timed" : ", untimed", pathTarget.units ? ` \xB7 ${fmt2(pathTarget.units.scaleFactor, 4)} ${pathTarget.units.unitLabel}/unit` : "", ".", " ", "Resampled to ", pathTargetDoc ? pathTargetDoc.pts.length : 0, " evenly spaced along its length."), pathCtrl && React.createElement(React.Fragment, null, React.createElement("div", { style: S.secLabel }, "Curve points"), React.createElement("div", { style: { fontSize: 11.5, color: T.textMuted, marginBottom: 8, lineHeight: 1.4 } }, "The curve passes through these points. Drag them on the canvas or edit them here. The canvas values button shows their coordinates."), React.createElement("div", { style: { marginBottom: 12 } }, React.createElement(PointTable, { T, pts: pathCtrl, onSet: setCtrlPt })), React.createElement("div", { style: S.secLabel }, "Segments"), React.createElement("div", { style: { fontSize: 11.5, color: T.textMuted, marginBottom: 8, lineHeight: 1.4 } }, "Each segment is a spline, a straight line or a circular arc. Set an arc's radius here, or drag the ring at its middle on the canvas."), matchTimingCheck, spansShown && React.createElement(
+      SegPill,
+      {
+        T,
+        value: pathSpans.dir,
+        disabled: optBusy,
+        ariaLabel: "Crank direction",
+        onChange: (dir) => setTargetTiming((t) => ({ ...t, dir })),
+        options: [{ key: 1, label: "Crank CCW" }, { key: -1, label: "Crank CW" }]
+      }
+    ), React.createElement("div", { style: { marginBottom: spansShown ? 0 : 12 } }, React.createElement(
       SegmentTable,
       {
         T,
@@ -48629,8 +49490,25 @@ ${+span.toPrecision(4)}, 0`;
           if (j !== i) return x;
           const [a, b] = segEnds(ctrl, i);
           return { type: "arc", bulge: bulgeForRadius(a, b, R, x.bulge) };
-        }))
+        })),
+        spans: spansShown ? pathSpans.spans : null,
+        sumBad: !!pathSpanCheck && pathSpanCheck.reason !== null && pathSpanCheck.reason !== "positive",
+        onSpan: (i, v) => setTargetTiming((t) => ({ ...t, spans: t.spans.map((s, j) => j === i ? v : s) }))
       }
+    )), spansShown && React.createElement(React.Fragment, null, pathSpanCheck && !pathSpanCheck.ok && React.createElement("div", { role: "status", style: { fontSize: 11.5, color: T.red, marginTop: 6, lineHeight: 1.4 } }, pathSpanCheck.reason === "positive" ? "Every segment needs a crank angle above 0\xB0." : pathSpanCheck.reason === "closed" ? `The angles add up to ${+pathSpanCheck.sum.toFixed(2)}\xB0. A closed curve needs 360\xB0, one full turn.` : `The angles add up to ${+pathSpanCheck.sum.toFixed(2)}\xB0. An open curve needs less than 360\xB0.`), React.createElement(
+      "button",
+      {
+        className: "btn",
+        style: { width: "100%", marginTop: 6, marginBottom: 12 },
+        disabled: optBusy,
+        title: pathTarget.closed ? "Set each angle in proportion to segment length, for 360\xB0 in total" : "Set each angle in proportion to segment length, with the same total",
+        onClick: () => setTargetTiming((t, ctrl, segs, closed) => {
+          const sum = t.spans.reduce((a, b) => a + b, 0);
+          const total = closed ? SPAN_TURN : sum > 0 && sum < SPAN_TURN ? sum : SPAN_OPEN_DEFAULT;
+          return { ...t, spans: defaultSpans(ctrl, segs, closed, total) };
+        })
+      },
+      "Constant speed"
     ))), React.createElement("div", { style: S.secLabel }, "Resample to"), React.createElement(
       RangeNum,
       {
@@ -48649,10 +49527,10 @@ ${+span.toPrecision(4)}, 0`;
         v: pathTarget.closed,
         disabled: optBusy,
         style: { marginBottom: 10 },
-        on: (closed) => setPathTarget((d) => !d ? d : d.meta.ctrl ? drawnTarget(d.meta.ctrl, closed, d.meta.segs) || d : { ...d, closed }),
+        on: (closed) => setPathTarget((d) => !d ? d : d.meta.ctrl ? drawnTarget(d.meta.ctrl, closed, d.meta.segs, d.meta.timing) || d : { ...d, closed }),
         title: "A closed target must be traced by a fully rotating crank; an open one may be traced by a rocker"
       }
-    ), targetTimed && React.createElement(React.Fragment, null, React.createElement(Check3, { T, label: "Match the timing", v: pathTiming, disabled: optBusy, on: setPathTiming, style: { marginBottom: 6 } }), React.createElement("div", { style: { fontSize: 11.5, color: T.textMuted, marginBottom: 10, lineHeight: 1.4 } }, "Each curve point carries a crank angle. With ", React.createElement("b", null, "Match the timing"), " on, the coupler point must reach each point at its own angle. With it off, the coupler point only has to pass near them.")), React.createElement("div", { style: S.secLabel }, "Search effort"), React.createElement(
+    ), targetTimed && !pathCtrl && matchTimingCheck, React.createElement("div", { style: S.secLabel }, "Search effort"), React.createElement(
       SegPill,
       {
         T,
@@ -48669,8 +49547,8 @@ ${+span.toPrecision(4)}, 0`;
         className: "btn pri" + (optBusy ? " on" : ""),
         style: { flex: 1 },
         onClick: runPathMatch,
-        disabled: optBusy || !pathTargets,
-        title: "Search link lengths, coupler point and placement for the closest coupler curve"
+        disabled: optBusy || !pathTargets || timingBlocked,
+        title: timingBlocked ? "Fix the crank angles per segment first" : "Search link lengths, coupler point and placement for the closest coupler curve"
       },
       optBusy ? `Matching\u2026 ${Math.round(optProgress * 100)}%` : pathMatch ? "Match again" : "Match"
     ), optBusy && React.createElement("button", { className: "btn", style: { flex: "0 0 auto" }, onClick: stopSearch }, "Stop")), React.createElement("div", { style: { fontSize: 11.5, color: T.textMuted, lineHeight: 1.4 } }, "The same curve and settings give the same linkage. Stopping early keeps the best fit so far."), React.createElement("div", { style: { display: "flex", gap: 6, marginTop: 8 } }, React.createElement(
@@ -49309,7 +50187,7 @@ ${+span.toPrecision(4)}, 0`;
         r: pathActive,
         T,
         S,
-        timing: pathTiming,
+        timing: pathSub === "target" ? matchTimed : pathTiming,
         subMode: pathSub,
         targetDoc: pathTargetDoc,
         inferred: pathSub === "points" && pathInferRef,

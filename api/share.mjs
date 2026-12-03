@@ -414,6 +414,7 @@ function readProgramDocument(data, defaults = { T: 1, cycle: true }) {
     if (p.kind !== "rotation" && p.kind !== "translation") return fail(`${where} must drive a rotation or translation.`);
     if (!documentId(p.kind === "rotation" ? p.linkId : p.jointId)) return fail(`${where} needs an input link or slider ID.`);
     if (p.kind === "translation" && p.datumLinkId != null && !documentId(p.datumLinkId)) return fail(`${where} has an invalid slider datum link ID.`);
+    if (p.slot !== void 0 && (p.kind !== "translation" || p.slot !== 1 && p.slot !== 2)) return fail(`${where} has an invalid slot number.`);
     const issue = programStructureIssue(p);
     if (issue) return fail(`${where}: ${issue.message}`);
     const last = p.knots.length - 1;

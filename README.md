@@ -9,13 +9,13 @@ browser. You can draw a linkage, calculate its motion and forces, simulate it
 under applied loads, synthesize a mechanism, or design cams and gears.
 
 Use it at **[kinemech.app](https://kinemech.app/)**. No installation or account
-is needed. The current version is **5.0.0**.
+is needed. The current version is **6.0.0**.
 
 The app has four tools:
 
 | Tool | What it does |
 | --- | --- |
-| **Analyzer** | Calculates position, velocity, acceleration and joint forces, and simulates motion under applied torque or force. |
+| **Analyzer** | Calculates position, velocity, acceleration and joint forces for one or more inputs, and simulates motion under applied torque or force. |
 | **Synthesizer** | Finds four-bar, offset slider-crank and six-bar mechanisms for prescribed motion, paths, functions, quick return and dwell. |
 | **Profiler** | Designs plate, cylindrical and linear cams from follower motion programs, and models the follower's elastic response. |
 | **Gears** | Designs involute gear pairs and solves fixed-axis and planetary gear trains. |
@@ -30,14 +30,16 @@ cam profiles, and Gears supplies tooth designs for fixed-center meshes.
 
 Draw a mechanism from pin joints, sliders, gears, rotating slots and
 cam-follower pairs. Links can join two, three or more joints, and a mechanism
-can have several loops. The solver checks degrees of freedom before solving
+can have several loops. A pin can ride slots in two links at once, as where
+two slotted links cross. The solver checks degrees of freedom before solving
 and reports input limits and singular positions.
 
 Position, velocity and acceleration are calculated from the mechanism's
 constraint equations. You can inspect the vectors, draw velocity and
-acceleration polygons, and plot results over a crank revolution. A plain
-pin-jointed four-bar also gets a Grashof classification and minimum and
-maximum transmission angles.
+acceleration polygons, and plot results over a crank revolution. Angle
+measurements read an angle live as the mechanism moves. A plain pin-jointed
+four-bar also gets a Grashof classification and minimum and maximum
+transmission angles.
 
 The instant center of every pair of bodies is listed and drawn, and
 constructed step by step by Kennedy's rule beside its linear graph. The same
@@ -45,17 +47,41 @@ tab gives the velocity of slip at each sliding and cam contact, the velocity
 ratio and mechanical advantage between the input and an output point, the
 fixed and moving centrodes of a pair, and the jerk of every joint and link.
 
+### Programmed inputs
+
+A mechanism needs one input per degree of freedom. For two or more, choose
+**Program motion** on the Drive step and give each input its own motion over
+time. Draw each program as points on a plot, type them into a table or paste
+them. The segments between points can be smooth splines, constant velocity
+or any of the cam motion laws.
+
+Any moving link's angle can be an input, and so can a slider's travel on a
+fixed rail or in a moving slot. A link that touches no fixed pivot is read by
+its angle from the horizontal, and its input torque is a couple braced
+against the frame. A slider in a moving slot is read by its travel along the
+slot. Its input force acts like a hydraulic cylinder: it pushes the slider
+along the slot and pushes back equally on the slotted link. A pin in two
+slots can be driven along either slot or both.
+
+The Analyzer walks the whole period and reports each input's torque or
+force. If the mechanism cannot assemble partway, it says when and why. For
+two inputs, the reachable-input map shows which pairs of readings the
+mechanism can reach, with the programs' path drawn on top, so you can drag
+the points back inside. A program that repeats each period can go to the
+Profiler as the motion of a cam. **Simulate** still takes a single input.
+
 ### Forces and balancing
 
 Enter mass, moment of inertia and center of gravity for each moving link.
-With the motion prescribed, kinetostatic analysis calculates the joint
-reactions and input torque or force needed to produce it. Gravity, point
+With the motion prescribed or programmed, kinetostatic analysis calculates
+the joint reactions and the torque or force each input needs to produce it. Gravity, point
 forces, applied torques, linear and torsional springs, dampers and flywheels
 can be included. Contacts are frictionless.
 
 The results include an exploded free-body diagram, force and torque plots,
 shaking force and peak reactions. For conjugate cams, the analysis shows
-which cam carries the load and where the load transfers between them.
+which cam carries the load and where the load transfers between them. A pin
+that rides two slots appears as its own body, with the force from each slot.
 
 The Balancing tab places counterweights on any moving links to minimize the
 shaking force, or checks counterweights you place yourself, and compares the
@@ -63,7 +89,9 @@ shaking force, shaking moment, input torque and bearing loads before and
 after. A plain four-bar gets the classical loop-closure balance and a
 slider-crank its primary and secondary forces. You can trade shaking force
 against shaking moment, and split the crank's counterweight between two
-planes so that it adds no rocking couple.
+planes so that it adds no rocking couple. The force locus plots the shaking
+force over a turn, and the harmonic orders table splits the shaking force and
+moment by order.
 
 ### Forward dynamics
 
@@ -94,10 +122,14 @@ The **Vibration** results tab linearizes the mechanism about its rest
 position, for small motions. It reports the natural frequency, damping
 ratio and damped period, and the steady response to a harmonic effort.
 **Release and simulate** checks the linear period against a simulated run.
+The tab also lists every rest position over the input's range, stable or
+unstable, and moves the input to the one you click.
 
-Set the drawing's length unit to m, cm, mm, in or ft. Mass is in kg, inertia
-in kg·m², force in N, torque in N·m and linear spring stiffness in N/m. If no
-length unit is set, force analysis assumes one drawing unit is one metre.
+Set the drawing's length unit to m, cm, mm, in or ft. Switching from one set
+unit to another converts the drawing, so a 5 m rail becomes a 5000 mm rail.
+Mass is in kg, inertia in kg·m², force in N, torque in N·m and linear spring
+stiffness in N/m. If no length unit is set, force analysis assumes one
+drawing unit is one meter.
 
 ## Synthesis
 
@@ -114,13 +146,20 @@ output. Three-position synthesis also accepts fixed ground pivots or
 prescribed crank and rocker rotations. A driver dyad can turn a rocking
 input into a six-bar driven by a full-turn crank.
 
-**Path generation.** Specify three or four precision points, with optional
-coupler orientations and crank angles. **Solve free choices** searches the
-available geometry for a suitable linkage. To fit a whole curve, import a
-`.kinepath` file or `x,y[,theta]` CSV, send a traced path from the Analyzer,
-or draw an editable spline on the canvas. **Match** fits a four-bar and
-reports RMS and maximum path error, with the largest miss marked. The
-searches are deterministic.
+**Path generation.** Specify three to twelve precision points. With three or
+four, each point can carry a coupler orientation and a crank angle, and
+**Solve free choices** searches the remaining geometry for a suitable
+linkage. It also handles five points without crank angles. Five points with
+crank angles leave a finite set of exact linkages, which **Pick best
+solution** ranks. Six to twelve points need a crank angle at each, and **Fit
+the points** matches them by least squares.
+
+To fit a whole curve, import a `.kinepath` file or `x,y[,theta]` CSV, send a
+traced path from the Analyzer, or draw one on the canvas from spline, line
+and arc segments. Each drawn segment can also take a crank angle. **Match**
+fits a four-bar, matches the crank angles too when you set them, and reports
+RMS and maximum path error, with the largest miss marked. The searches are
+deterministic.
 
 **Function generation.** Specify three, four or five precision points, with
 optional Chebyshev spacing. The solver uses Freudenstein's equation, ranks
@@ -144,7 +183,9 @@ also show construction geometry, coordinates and angles.
 Build a follower motion program from rise, dwell and fall segments. Each
 segment can use uniform, parabolic, simple harmonic, cycloidal, modified
 trapezoid, modified sine, or 3-4-5 and 4-5-6-7 polynomial motion. The program
-is checked against the fundamental law of cam design.
+is checked against the fundamental law of cam design. You can also edit the
+motion as points on a plot with a table, the same editor the Analyzer uses
+for programmed inputs.
 
 The Profiler supports plate, cylindrical and linear cams. Plate followers
 can be knife-edge, roller, flat-faced or spherical-faced, mounted in-line,
@@ -207,23 +248,31 @@ Planetary trains remain in Gears because Analyzer meshes have fixed centers.
 
 ## Getting started
 
-Choose a tool from the empty workspace or load one of the seventeen example
-mechanisms. Examples cover linkages, sliders and quick return, gears, cams,
-and forces and motion. They include a Jansen walking linkage, a radial
-engine, a falling four-bar and an engine with a gas force and flywheel.
+Choose a tool from the empty workspace or load one of the twenty-four
+example mechanisms. Examples cover linkages, sliders and quick return, gears,
+cams, forces and motion, balancing, and programmed inputs. They include a
+Jansen walking linkage, a radial engine, a falling four-bar, an engine with a
+gas force and flywheel, a pin in two crossed slots that traces a figure
+eight, a five-bar driven by its two floating links, and a lever raised by a
+hydraulic cylinder.
+
+Every tool has undo and redo, and a light or dark theme. The tools also work
+by touch on phones and tablets: drag to pan and pinch to zoom. On a phone,
+turn it sideways for room for the canvas and both side panels.
 
 The Analyzer has five steps:
 
 1. **Topology:** place joints, connect links or spring-damper elements, and
-   choose the ground joints.
+   choose the ground joints. A pin can ride a slot in one link or in two.
 2. **Geometry:** set dimensions and length units. To trace an image,
    calibrate it using two points and a known distance. Gear and cam cards
    open their design tools.
 3. **Elements:** enter mass, inertia and center of gravity for every moving
    link before force analysis or simulation. Set spring, damper and flywheel
    properties here.
-4. **Drive:** choose the input link or slider. Prescribe its motion or apply
-   a torque or force. Add gravity, point loads and couples as needed.
+4. **Drive:** choose how the mechanism is driven. Prescribe one input's
+   motion, program every input over time, or apply a torque or force. Add
+   gravity, point loads and couples as needed.
 5. **Solve:** animate and inspect motion, polygons, free-body diagrams,
    forces and plots. In effort mode, press **Simulate** to calculate a run.
 
@@ -232,7 +281,7 @@ The Analyzer has five steps:
 | Format | Contents |
 | --- | --- |
 | `.kinemech` | Mechanism geometry, roles, drive and simulation settings, dimensions, units, calibration and an embedded background image. |
-| `.kinepath` | Path points, optional crank angles and closure information. Drawn paths retain their editable spline points. |
+| `.kinepath` | Path points, optional crank angles and closure information. Drawn paths retain their editable points and the segment between each pair (spline, line or arc). |
 | `.kinemotion` | Follower displacement and derivatives against cam angle, with closure and translation or rotation information. A Profiler export also carries the cam design and its follower dynamics settings. |
 | `.kinegears` | Gear pairs or trains, tooth systems, profile shifts and known speeds. |
 
@@ -244,6 +293,12 @@ Each tool autosaves separately in the browser. After a crash or refresh,
 the last snapshot is offered as a download. A second tab of the same tool
 is locked to prevent competing writes. If the browser blocks storage, the
 app reports that autosave is unavailable; save to a file before closing.
+
+To share a design, choose **Share link** in any tool's "···" menu. It creates
+a short address, and anyone with it can open the design. The dialog says
+what will be stored before you create the link, and a reference image is
+always left out. Links expire after 2 days, but anyone who opened one can
+save a copy that stays.
 
 Plots and simulation runs export as CSV. The Profiler exports profile
 coordinates and, with the follower modeled, its response and the vibration
@@ -268,4 +323,4 @@ KineMech is released under the [MIT License](LICENSE).
 
 If you use KineMech in research or teaching material, please cite its Zenodo
 DOI: [10.5281/zenodo.21843046](https://doi.org/10.5281/zenodo.21843046).
-[CITATION.cff](CITATION.cff) contains the citation details for version 5.0.0.
+[CITATION.cff](CITATION.cff) contains the citation details for version 6.0.0.
