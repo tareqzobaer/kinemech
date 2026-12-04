@@ -16,7 +16,7 @@
 <title>KineMech - Planar Mechanism Kinematics, Dynamics &amp; Synthesis</title>
 <meta name="description" content="Free planar mechanism simulator for any linkage, gear or cam mechanism: kinematics, joint forces, forward dynamics simulation, linkage synthesis and cam design." />
 <meta name="IE_RM_OFF" content="true" />
-<meta name="keywords" content="kinemech, planar mechanism simulator, mechanism dynamics simulation, forward dynamics, dynamics of machinery, kinematics of machinery, linkage simulator, multi-loop linkage, six-bar linkage, Jansen linkage, gear train, cam design, cam profile, follower jump, flywheel design, speed fluctuation, kinetostatics, shaking force, linkage synthesis, four-bar linkage, slider-crank, quick-return mechanism, Coriolis acceleration, mechanism vibration, cam follower dynamics, residual vibration" />
+<meta name="keywords" content="kinemech, planar mechanism simulator, mechanism dynamics simulation, forward dynamics, dynamics of machinery, kinematics of machinery, linkage simulator, multi-loop linkage, two degree of freedom mechanism, programmed inputs, six-bar linkage, Jansen linkage, gear train, cam design, cam profile, follower jump, flywheel design, speed fluctuation, kinetostatics, shaking force, mechanism balancing, instant centers, mechanical advantage, linkage synthesis, path synthesis, four-bar linkage, slider-crank, quick-return mechanism, hydraulic cylinder linkage, Coriolis acceleration, mechanism vibration, cam follower dynamics, residual vibration" />
 <meta name="author" content="Tareq Zobaer" />
 <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
 <meta name="theme-color" content="#2f9e6e" />
@@ -30,7 +30,7 @@
 <meta property="og:site_name" content="KineMech" />
 <meta property="og:locale" content="en_US" />
 <meta property="og:title" content="KineMech - Planar Mechanism Kinematics, Dynamics &amp; Synthesis" />
-<meta property="og:description" content="Simulate planar mechanisms in your browser: linkages of any topology, six-bars, gears, slots and cams. Kinematics, joint forces, and forward dynamics under applied torques, motors, springs and flywheels, plus linkage synthesis and cam design. Free, no install." />
+<meta property="og:description" content="Simulate planar mechanisms in your browser: linkages of any topology, gears, slots and cams, with one input or several. Kinematics, instant centers, joint forces, balancing and forward dynamics, plus linkage synthesis, cam design and gear design. Free, no install." />
 <meta property="og:url" content="https://kinemech.app/" />
 <meta property="og:image" content="https://kinemech.app/og-image.png" />
 <meta property="og:image:type" content="image/png" />
@@ -38,7 +38,7 @@
 <meta property="og:image:height" content="630" />
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="twitter:title" content="KineMech - Planar Mechanism Kinematics, Dynamics &amp; Synthesis" />
-<meta name="twitter:description" content="Simulate planar mechanisms in your browser: linkages of any topology, six-bars, gears, slots and cams. Kinematics, joint forces, and forward dynamics under applied torques, motors, springs and flywheels, plus linkage synthesis and cam design. Free, no install." />
+<meta name="twitter:description" content="Simulate planar mechanisms in your browser: linkages of any topology, gears, slots and cams, with one input or several. Kinematics, instant centers, joint forces, balancing and forward dynamics, plus linkage synthesis, cam design and gear design. Free, no install." />
 <meta name="twitter:image" content="https://kinemech.app/og-image.png" />
 <script type="application/ld+json">
 {
@@ -51,7 +51,7 @@
   "Planar Mechanism Analyzer",
   "Mechanism Synthesis App"
 ],
-  "description": "Free browser-based simulator for planar mechanisms of any topology: multi-loop linkages, six-bars, gear trains, pin-in-slot joints and cams. It computes kinematics, joint forces (kinetostatics) and forward dynamics, the motion a mechanism makes under applied torques, motors, gravity, springs, dampers and flywheels. It also synthesizes linkages, designs cam profiles with elastic follower dynamics, and designs gears.",
+  "description": "Free browser-based simulator for planar mechanisms of any topology: multi-loop linkages, six-bars, gear trains, pin-in-slot joints and cams. It computes kinematics, instant centers, joint forces (kinetostatics) and forward dynamics, the motion a mechanism makes under applied torques, motors, gravity, springs, dampers and flywheels. A mechanism with two or more degrees of freedom takes one programmed input per degree of freedom. It also balances mechanisms, synthesizes linkages, designs cam profiles with elastic follower dynamics, and designs gears.",
   "url": "https://kinemech.app/",
   "applicationCategory": "EngineeringApplication",
   "applicationSubCategory": "Mechanical engineering simulation",
@@ -61,24 +61,28 @@
     "@type": "Person",
     "name": "Tareq Zobaer"
   },
-  "keywords": "planar mechanism simulator, mechanism dynamics, forward dynamics, kinematics of machinery, dynamics of machinery, kinetostatics, linkage synthesis, cam design, gear train, flywheel, six-bar linkage, mechanism vibration, cam follower dynamics, gear design",
+  "keywords": "planar mechanism simulator, mechanism dynamics, forward dynamics, kinematics of machinery, dynamics of machinery, kinetostatics, instant centers, mechanical advantage, multiple inputs, mechanism balancing, linkage synthesis, path synthesis, cam design, gear train, flywheel, six-bar linkage, mechanism vibration, cam follower dynamics, gear design",
   "featureList": [
-  "General planar mechanisms of any topology: multi-loop linkages, binary, ternary and higher links, pin-in-slot joints, gear pairs and cam-follower pairs",
+  "General planar mechanisms of any topology: multi-loop linkages, binary, ternary and higher links, pin-in-slot joints, pins riding two slots, gear pairs and cam-follower pairs",
+  "Programmed inputs for mechanisms with two or more degrees of freedom: each input follows its own motion over time and can be any moving link's angle or a slider's travel on a fixed rail or along a moving slot, such as a hydraulic cylinder, with the torque or force each input needs and a map of the input pairs the mechanism can reach",
   "Forward dynamics simulation: the motion a mechanism makes under an applied torque or force, a DC motor or speed controller, gravity, springs, dampers and loads that follow a table over time or crank angle",
   "Fixed-step and adaptive integration, with the pose re-solved at every step and an energy balance on every run",
   "Simulation stops located in time at a follower jump, a change point or an input limit, or carried through input limits",
   "Flywheel sizing from the kinetostatic cycle, checked against the speed fluctuation a simulation measures",
   "Small-vibration analysis about the rest position: natural frequency, damping ratio, damped period and the steady response to a harmonic effort, checked against a simulated release",
-  "Position, velocity and acceleration analysis including Coriolis terms, with velocity and acceleration polygons",
-  "Kinetostatic force analysis: joint reactions, input torque or force, cam contact and gear mesh forces, follower jump, shaking force and moment, free-body diagrams and crank balancing",
-  "Linkage synthesis: four-bar path, motion and function generation, quick-return mechanisms and six-bar dwell mechanisms, with Grashof and transmission-angle checks",
+  "Position, velocity, acceleration and jerk analysis including Coriolis terms, with velocity and acceleration polygons",
+  "Instant centers of every pair of bodies, found from the velocities and constructed by Kennedy's rule, with the velocity of slip, velocity ratio, mechanical advantage and centrodes",
+  "Kinetostatic force analysis: joint reactions, input torque or force checked by virtual work, cam contact and gear mesh forces, follower jump and free-body diagrams",
+  "Balancing: counterweights on any moving links by least squares, a two-plane crank counterweight, shaking force and moment, bearing loads, the force locus and the harmonic orders of the shaking force",
+  "Linkage synthesis: four-bar motion and function generation, quick-return mechanisms and six-bar dwell mechanisms, with Grashof and transmission-angle checks",
+  "Path generation: a four-bar through three to twelve precision points, or fitted to an imported or drawn target curve of spline, line and arc segments by varying its link lengths, coupler point and placement, matching crank angles too when they are set, with the RMS and maximum path error",
   "Cam design: rise-dwell-fall programs in eight motion laws, plate, cylindrical and linear cams, pressure angle and undercut checks, conjugate cams and several followers on one cam",
   "Elastic cam follower: steady running motion and contact force beside the rigid follower, the preload needed to keep contact, the residual vibration spectrum of each motion law, and the cam speeds at which the follower jumps",
   "Gear design: external, internal and rack involute meshes, profile shift, undercut, contact ratio and interference checks, and fixed-axis and planetary gear trains",
-  "Plots against crank angle or time, CSV export and animated GIF export"
+  "Plots against crank angle or time, CSV export, animated GIF export and share links"
   ],
   "softwareVersion": "6.0.0",
-  "dateModified": "2026-10-21",
+  "dateModified": "2026-12-04",
   "license": "https://opensource.org/licenses/MIT",
   "isAccessibleForFree": true,
   "sameAs": [
@@ -397,11 +401,14 @@
 <div id="root">
 <header style="display:none;">
     <h1>KineMech - Planar Mechanism Kinematics, Dynamics & Synthesis</h1>
-  <div>A free planar mechanism simulator for engineers, students and researchers. It handles general mechanisms of any topology, not only the textbook four-bar and slider-crank: multi-loop linkages and six-bars, the Jansen walking linkage, gear trains, pin-in-slot joints, and cams with several followers.</div>
+  <div>A free planar mechanism simulator for engineers, students and researchers. It handles general mechanisms of any topology, not only the textbook four-bar and slider-crank: multi-loop linkages and six-bars, the Jansen walking linkage, gear trains, pin-in-slot joints, pins riding two slots, and cams with several followers.</div>
     <div>Dynamics: simulate the motion a mechanism makes under an applied torque or force, a DC motor, a speed controller, gravity, springs, dampers and loads that vary over time or crank angle. Every run reports kinetic and potential energy with an energy balance, stops where it should at a follower jump, a change point or an input limit, and can size and check a flywheel.</div>
-  <div>Kinematics and forces: position, velocity and acceleration with Coriolis terms, velocity and acceleration polygons, joint reactions, input torque, cam contact and gear mesh forces, shaking force and moment, free-body diagrams, and crank balancing.</div>
-  <div>Synthesis: path, motion and function generation for four-bar linkages, quick-return mechanisms, and six-bar dwell mechanisms, with Grashof condition and transmission-angle checks.</div>
-  <div>Cam design: plate, cylindrical and linear cams from rise, dwell and fall programs in eight motion laws, for roller, knife-edge, flat-face and spherical followers, with pressure angle and undercut checks.</div>
+  <div>Programmed inputs: a mechanism with two or more degrees of freedom takes one input per degree of freedom, each following its own motion over time. An input can be any moving link's angle, or a slider's travel on a fixed rail or along a moving slot, like a hydraulic cylinder.</div>
+  <div>Kinematics and forces: position, velocity, acceleration and jerk with Coriolis terms, velocity and acceleration polygons, instant centers by Kennedy's rule, velocity ratio and mechanical advantage, joint reactions, input torque checked by virtual work, cam contact and gear mesh forces, and free-body diagrams.</div>
+  <div>Balancing: counterweights on any moving links, shaking force and moment, bearing loads, the force locus and the harmonic orders of the shaking force.</div>
+  <div>Synthesis: path, motion and function generation for four-bar linkages, quick-return mechanisms, and six-bar dwell mechanisms, with Grashof condition and transmission-angle checks. Path generation passes a four-bar through three to twelve precision points, or fits one to an imported or drawn curve, matching crank angles along it when they are set.</div>
+  <div>Cam design: plate, cylindrical and linear cams from rise, dwell and fall programs in eight motion laws, for roller, knife-edge, flat-face and spherical followers, with pressure angle and undercut checks. An elastic follower model gives the contact force, the preload needed to keep contact and the cam speed at which the follower jumps.</div>
+  <div>Gear design: external, internal and rack involute meshes with profile shift, undercut, contact ratio and interference checks, and fixed-axis and planetary gear trains.</div>
   <div>Free and open source, and runs entirely in your browser: no install, no account, no server.</div>
 </header>
 <div id="boot">
@@ -4672,8 +4679,9 @@
   // ============================================================================
   //  KINETOSTATIC FORCE ANALYSIS (frictionless Newton-Euler, opt-in)
   // ============================================================================
-  var reactionKey = (r) => `${r.linkId} ${r.jointId} ${r.kind}`;
-  var sameReaction = (a, b) => a.linkId === b.linkId && a.jointId === b.jointId && a.kind === b.kind;
+  var reactionKey = (r) => `${r.linkId} ${r.jointId} ${r.kind}${r.slot === 2 ? " 2" : ""}`;
+  var sameReaction = (a, b) => a.linkId === b.linkId && a.jointId === b.jointId && a.kind === b.kind && a.slot === 2 === (b.slot === 2);
+  var twinSlot = (r, rs) => r.kind === "slot" && rs.some((x) => x !== r && x.kind === "slot" && x.linkId === r.linkId && x.jointId === r.jointId);
   var reactionMag = (r) => r.kind === "lockM" ? Math.abs(r.M || 0) : Math.hypot(r.Fx, r.Fy);
   var isCoupleReaction = (r) => r.kind === "lockM";
   var isDisplayReaction = (r) => r.kind !== "forceT" && r.kind !== "forceS";
@@ -5233,13 +5241,14 @@
           nx = -dy / dl;
           ny = dx / dl;
         }
+        const tag = u.slot === 2 ? { slot: 2 } : {};
         if (!freePins.some((j) => j.id === u.linkA))
-          reactions.push({ linkId: u.linkA, otherLinkId: u.linkB, jointId: u.jointId, kind: u.kind, Fx: N * nx, Fy: N * ny });
+          reactions.push({ linkId: u.linkA, otherLinkId: u.linkB, jointId: u.jointId, kind: u.kind, ...tag, Fx: N * nx, Fy: N * ny });
         else {
           const pj = jmap.get(u.jointId);
           (pinForces[_a = u.jointId] || (pinForces[_a] = [])).push({ slot: u.slot || 1, linkId: u.slot === 2 ? pj.slotLink2 : pj.slotLink, Fx: N * nx, Fy: N * ny });
         }
-        if (u.linkB) reactions.push({ linkId: u.linkB, otherLinkId: u.linkA, jointId: u.jointId, kind: u.kind, Fx: -N * nx, Fy: -N * ny });
+        if (u.linkB) reactions.push({ linkId: u.linkB, otherLinkId: u.linkA, jointId: u.jointId, kind: u.kind, ...tag, Fx: -N * nx, Fy: -N * ny });
       } else if (u.kind === "torque") {
         if (!haveTorque) {
           torque = x[u.col];
@@ -11653,6 +11662,7 @@
           return r.carrier === 2 ? `${n2} (cam 2)` : `${n1} (cam 1)`;
         }
         const name = jointNames?.[r.jointId] ?? r.jointId;
+        if (twinSlot(r, rs)) return `${name} (Link ${numbers?.[r.otherLinkId] ?? "?"} slot)`;
         const shared = rs.filter((x) => x.jointId === r.jointId).length > 1;
         return shared ? `${name} (${kindLabel2[r.kind] ?? r.kind})` : name;
       };
@@ -21711,7 +21721,7 @@ ${+span.toPrecision(4)}, 0`;
           const seenCams = new Set();
           for (const r of d.reactions) {
             const key = reactionKey(r), mag = reactionMag(r), prev = peaks.get(key);
-            if (!prev || mag > prev.peak) peaks.set(key, { linkId: r.linkId, jointId: r.jointId, kind: r.kind, peak: mag, atPeak: t });
+            if (!prev || mag > prev.peak) peaks.set(key, { linkId: r.linkId, jointId: r.jointId, kind: r.kind, slot: r.slot, otherLinkId: r.otherLinkId, peak: mag, atPeak: t });
             if (r.kind !== "cam" || r.contact == null || seenCams.has(r.jointId)) continue;
             seenCams.add(r.jointId);
             addCamContact(cams, t, r);
@@ -24611,7 +24621,7 @@ ${+span.toPrecision(4)}, 0`;
               const mag = reactionMag(r);
               const key = reactionKey(r);
               const cur = peaks.get(key);
-              if (!cur || mag > cur.peak) peaks.set(key, { linkId: r.linkId, jointId: r.jointId, kind: r.kind, peak: mag, atPeak: theta });
+              if (!cur || mag > cur.peak) peaks.set(key, { linkId: r.linkId, jointId: r.jointId, kind: r.kind, slot: r.slot, otherLinkId: r.otherLinkId, peak: mag, atPeak: theta });
             }));
             const elMinMax = new Map();
             swept.forEach(({ theta, d }) => (d.elementValues || []).forEach((ev) => {
@@ -27338,12 +27348,13 @@ ${+span.toPrecision(4)}, 0`;
         for (const d of dynamicsCycleData) for (const r of d.reactions) {
           if (r.jointId !== jointId || !isDisplayReaction(r)) continue;
           if (linkIds && !linkIds.includes(r.linkId)) continue;
-          if (!seen.has(reactionKey(r))) seen.set(reactionKey(r), { linkId: r.linkId, jointId: r.jointId, kind: r.kind });
+          if (!seen.has(reactionKey(r))) seen.set(reactionKey(r), { linkId: r.linkId, jointId: r.jointId, kind: r.kind, slot: r.slot, otherLinkId: r.otherLinkId });
         }
         return [...seen.values()];
       };
+      const slotTag = (stub, stubs) => twinSlot(stub, stubs) ? ` (Link ${linkNumbers[stub.otherLinkId] ?? "?"} slot)` : "";
       const reactionSeries = (stubs) => stubs.map((stub) => ({
-        name: bodyLabel(stub.linkId),
+        name: bodyLabel(stub.linkId) + slotTag(stub, stubs),
         kind: stub.kind,
         values: dynamicsCycleData.map((d) => {
           const r = d.reactions.find((x) => sameReaction(x, stub));
@@ -27499,7 +27510,7 @@ ${+span.toPrecision(4)}, 0`;
       }
       if (dynamicsCycleData) {
         const stubs = lk.joints.flatMap((jid) => reactionsAt(jid, [id]));
-        charts.push(...reactionCharts(stubs, (s, stub) => jointNames[stub.jointId] || stub.jointId));
+        charts.push(...reactionCharts(stubs, (s, stub) => (jointNames[stub.jointId] || stub.jointId) + slotTag(stub, stubs)));
         const k = programMode ? (programTargets || []).findIndex((p) => p.kind === "rotation" && p.linkId === id) : -1;
         if (k >= 0) {
           charts.push({ title: "Input torque", unit: "N\xB7m", tab: "dynamics", series: [
@@ -27542,7 +27553,7 @@ ${+span.toPrecision(4)}, 0`;
         "residual_J",
         "input_table_side",
         "time_table_side",
-        ...[...stubs.values()].map((r) => `${bodyLabel(r.linkId)} at ${jointNames[r.jointId] || r.jointId} ${r.kind} (${isCoupleReaction(r) ? "N\xB7m" : "N"})`),
+        ...[...stubs.values()].map((r, _, all) => `${bodyLabel(r.linkId)} at ${jointNames[r.jointId] || r.jointId} ${twinSlot(r, all) ? `Link ${linkNumbers[r.otherLinkId] ?? "?"} slot` : r.kind} (${isCoupleReaction(r) ? "N\xB7m" : "N"})`),
         ...elements.map((el) => `element ${el.id} (${el.mode === "linear" ? "N" : "N\xB7m"})`)
       ];
       const lines = [];
@@ -29116,7 +29127,7 @@ ${+span.toPrecision(4)}, 0`;
       if (step3 === "solve" && fbd && magnify && !playing && hoverFBD && dynamicsNow?.ok) {
         const rs = dynamicsNow.reactions.filter((x) => x.linkId === hoverFBD.linkId && x.jointId === hoverFBD.jointId && isDisplayReaction(x));
         const kindLabel2 = { pin: "pin", ground: "ground", "ground-slot": "rail", slot: "slot", lockM: "lock" };
-        const tag = (r) => rs.length > 1 ? ` (${kindLabel2[r.kind] ?? r.kind})` : "";
+        const tag = (r) => twinSlot(r, rs) ? ` (Link ${linkNumbers[r.otherLinkId] ?? "?"} slot)` : rs.length > 1 ? ` (${kindLabel2[r.kind] ?? r.kind})` : "";
         const reactionCol = (r) => r.kind === "cam" || r.kind === "gear" ? CT.elementForceColor : CT.forceOverlay;
         const mItems = rs.map((r) => isCoupleReaction(r) ? { vx: 0, vy: 0, dashed: false, col: reactionCol(r), label: `M${tag(r)} ${fmt2(r.M ?? 0)} N\xB7m` } : {
           vx: r.Fx,
