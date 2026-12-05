@@ -9,7 +9,7 @@ browser. You can draw a linkage, calculate its motion and forces, simulate it
 under applied loads, synthesize a mechanism, or design cams and gears.
 
 Use it at **[kinemech.app](https://kinemech.app/)**. No installation or account
-is needed. The current version is **6.0.0**.
+is needed. The current version is **6.0.1**.
 
 The app has four tools:
 
@@ -323,4 +323,4 @@ KineMech is released under the [MIT License](LICENSE).
 
 If you use KineMech in research or teaching material, please cite its Zenodo
 DOI: [10.5281/zenodo.21843046](https://doi.org/10.5281/zenodo.21843046).
-[CITATION.cff](CITATION.cff) contains the citation details for version 6.0.0.
+[CITATION.cff](CITATION.cff) contains the citation details for version 6.0.1.

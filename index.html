@@ -81,7 +81,7 @@
   "Gear design: external, internal and rack involute meshes, profile shift, undercut, contact ratio and interference checks, and fixed-axis and planetary gear trains",
   "Plots against crank angle or time, CSV export, animated GIF export and share links"
   ],
-  "softwareVersion": "6.0.0",
+  "softwareVersion": "6.0.1",
   "dateModified": "2026-12-04",
   "license": "https://opensource.org/licenses/MIT",
   "isAccessibleForFree": true,
@@ -1016,9 +1016,6 @@
     return key ? LENGTH_UNITS[key] : null;
   };
 
-  // ============================================================================
-  //  ENGINE  (validated: see development notes — matches closed-form 4-bar &
-  // ============================================================================
   var TAU2 = Math.PI * 2;
   function isRotationDrive(kind) {
     if (kind === "rotation") return true;
@@ -1171,7 +1168,7 @@
         const sl = slotLine(j, links);
         if (sl && jmap.has(sl.anchorId)) addEdge(j.id, sl.anchorId, { kind: "slot", link: sl.link.id });
         const sl2 = slotLine2(j, links);
-        if (sl2 && jmap.has(sl2.anchorId)) addEdge(j.id, sl2.anchorId, { kind: "slot", link: sl2.link.id });
+        if (sl2 && jmap.has(sl2.anchorId)) addEdge(j.id, sl2.anchorId, { kind: "slot", link: sl2.link.id, slot: 2 });
       }
     }
     const fixedSources = joints.filter((j) => j.ground && j.type !== "slider").map((j) => j.id);
@@ -1188,16 +1185,17 @@
         queue.push(e.to);
       }
     }
+    const through = (from, id) => {
+      for (let p = parent[from]; p; p = parent[p.id]) if (p.id === id) return true;
+      return false;
+    };
     for (const j of joints) {
       if (j.type !== "slider" || j.ground || !j.slotLink) continue;
-      const sl = slotLine(j, links);
-      if (!sl || !visited.has(sl.anchorId)) continue;
-      let cyclic = false;
-      for (let p = parent[sl.anchorId]; p; p = parent[p.id]) if (p.id === j.id) {
-        cyclic = true;
+      for (const [sl, slot] of [[slotLine(j, links), 1], [slotLine2(j, links), 2]]) {
+        if (!sl || !visited.has(sl.anchorId) || through(sl.anchorId, j.id)) continue;
+        parent[j.id] = { id: sl.anchorId, kind: "slot", link: sl.link.id, ...slot === 2 ? { slot } : {} };
         break;
       }
-      if (!cyclic) parent[j.id] = { id: sl.anchorId, kind: "slot", link: sl.link.id };
     }
     return parent;
   }
@@ -4676,9 +4674,6 @@
     return x;
   }
 
-  // ============================================================================
-  //  KINETOSTATIC FORCE ANALYSIS (frictionless Newton-Euler, opt-in)
-  // ============================================================================
   var reactionKey = (r) => `${r.linkId} ${r.jointId} ${r.kind}${r.slot === 2 ? " 2" : ""}`;
   var sameReaction = (a, b) => a.linkId === b.linkId && a.jointId === b.jointId && a.kind === b.kind && a.slot === 2 === (b.slot === 2);
   var twinSlot = (r, rs) => r.kind === "slot" && rs.some((x) => x !== r && x.kind === "slot" && x.linkId === r.linkId && x.jointId === r.jointId);
@@ -4697,9 +4692,6 @@
     const a1 = solution.acc[j1];
     return { pos, acc: { x: a1.x + nx + tx, y: a1.y + ny + ty } };
   }
-  // ============================================================================
-  //  SPRINGS & DAMPERS (opt-in, alongside applied loads)
-  // ============================================================================
   function elementForce(el, links, solution, mu = 1) {
     if (el.mode === "linear") {
       const pa = solution.pos[el.aJoint], pb = solution.pos[el.bJoint];
@@ -4838,6 +4830,7 @@
         unknowns.push({
           kind: "slot",
           linkA: owner.id,
+          slotLinkId: j.slotLink,
           linkB: movingIds.has(j.slotLink) ? j.slotLink : null,
           jointId: j.id,
           dim: 1
@@ -4847,6 +4840,7 @@
             kind: "slot",
             slot: 2,
             linkA: owner.id,
+            slotLinkId: j.slotLink2,
             linkB: movingIds.has(j.slotLink2) ? j.slotLink2 : null,
             jointId: j.id,
             dim: 1
@@ -4867,6 +4861,7 @@
             kind: "forceS",
             slot,
             linkA: owner.id,
+            slotLinkId,
             linkB: movingIds.has(slotLinkId) ? slotLinkId : null,
             jointId: j.id,
             dim: 1,
@@ -5220,6 +5215,13 @@
     }
     const reactions = [];
     const pinForces = {};
+    const pinFrameLoads = [];
+    const onFreePin = (u) => freePins.some((j) => j.id === u.linkA);
+    const pinToFrame = (u, fx, fy) => {
+      if (u.linkB || !onFreePin(u)) return;
+      const p = solution.pos[u.jointId];
+      if (p) pinFrameLoads.push({ x: p.x, y: p.y, Fx: -fx, Fy: -fy });
+    };
     let torque = 0, force = 0, haveTorque = false, haveForce = false;
     const effortOf = new Map();
     for (const u of unknowns) {
@@ -5242,11 +5244,12 @@
           ny = dx / dl;
         }
         const tag = u.slot === 2 ? { slot: 2 } : {};
-        if (!freePins.some((j) => j.id === u.linkA))
-          reactions.push({ linkId: u.linkA, otherLinkId: u.linkB, jointId: u.jointId, kind: u.kind, ...tag, Fx: N * nx, Fy: N * ny });
-        else {
-          const pj = jmap.get(u.jointId);
-          (pinForces[_a = u.jointId] || (pinForces[_a] = [])).push({ slot: u.slot || 1, linkId: u.slot === 2 ? pj.slotLink2 : pj.slotLink, Fx: N * nx, Fy: N * ny });
+        if (!onFreePin(u)) {
+          const slotOf = u.kind === "slot" && !u.linkB ? { slotLinkId: u.slotLinkId } : {};
+          reactions.push({ linkId: u.linkA, otherLinkId: u.linkB, jointId: u.jointId, kind: u.kind, ...tag, ...slotOf, Fx: N * nx, Fy: N * ny });
+        } else {
+          (pinForces[_a = u.jointId] || (pinForces[_a] = [])).push({ slot: u.slot || 1, linkId: u.slotLinkId, Fx: N * nx, Fy: N * ny });
+          pinToFrame(u, N * nx, N * ny);
         }
         if (u.linkB) reactions.push({ linkId: u.linkB, otherLinkId: u.linkA, jointId: u.jointId, kind: u.kind, ...tag, Fx: -N * nx, Fy: -N * ny });
       } else if (u.kind === "torque") {
@@ -5278,10 +5281,11 @@
           haveForce = true;
         }
         effortOf.set(u.inputId, F);
-        if (freePins.some((j) => j.id === u.linkA)) {
-          (pinForces[_b = u.jointId] || (pinForces[_b] = [])).push({ slot: u.slot, input: true, inputId: u.inputId, Fx: F * e.x, Fy: F * e.y });
+        if (onFreePin(u)) {
+          (pinForces[_b = u.jointId] || (pinForces[_b] = [])).push({ slot: u.slot, linkId: u.slotLinkId, input: true, inputId: u.inputId, Fx: F * e.x, Fy: F * e.y });
+          pinToFrame(u, F * e.x, F * e.y);
         } else {
-          reactions.push({ linkId: u.linkA, otherLinkId: u.linkB, jointId: u.jointId, kind: u.kind, slot: u.slot, Fx: F * e.x, Fy: F * e.y });
+          reactions.push({ linkId: u.linkA, otherLinkId: u.linkB, ...u.linkB ? {} : { slotLinkId: u.slotLinkId }, jointId: u.jointId, kind: u.kind, slot: u.slot, Fx: F * e.x, Fy: F * e.y });
         }
         if (u.linkB) reactions.push({ linkId: u.linkB, otherLinkId: u.linkA, jointId: u.jointId, kind: u.kind, slot: u.slot, Fx: -F * e.x, Fy: -F * e.y });
       } else if (u.kind === "lockM") {
@@ -5370,7 +5374,7 @@
       }
       perLinkCheck[j.id] = { fxResidual: fx - b[r], fyResidual: fy - b[r + 1], mResidual: 0 };
     }
-    let frameLoads = elLoads.frameLoads;
+    let frameLoads = pinFrameLoads.length ? [...elLoads.frameLoads, ...pinFrameLoads] : elLoads.frameLoads;
     const il = solution.inputLoad;
     if (il) {
       frameLoads = [...frameLoads];
@@ -7349,7 +7353,7 @@
   // ============================================================================
   //  APP VERSION
   // ============================================================================
-  var APP_VERSION = true ? "6.0.0" : "dev";
+  var APP_VERSION = true ? "6.0.1" : "dev";
 
   var dlg = null;
   var dialogState = () => dlg;
@@ -11662,7 +11666,7 @@
           return r.carrier === 2 ? `${n2} (cam 2)` : `${n1} (cam 1)`;
         }
         const name = jointNames?.[r.jointId] ?? r.jointId;
-        if (twinSlot(r, rs)) return `${name} (Link ${numbers?.[r.otherLinkId] ?? "?"} slot)`;
+        if (twinSlot(r, rs)) return `${name} (Link ${numbers?.[r.slotLinkId ?? r.otherLinkId] ?? "?"} slot)`;
         const shared = rs.filter((x) => x.jointId === r.jointId).length > 1;
         return shared ? `${name} (${kindLabel2[r.kind] ?? r.kind})` : name;
       };
@@ -14478,10 +14482,11 @@
           const phi = j.sliderAngle || 0;
           slideRate[j.id] = X(j.id) * Math.cos(phi) + Y(j.id) * Math.sin(phi);
         } else if (j.slotLink) {
-          const sl = slotLine(j, links);
-          if (!sl || !jmap.has(sl.anchorId) || !jmap.has(sl.dirId)) continue;
-          const phi = Math.atan2(PY(q, sl.dirId) - PY(q, sl.anchorId), PX(q, sl.dirId) - PX(q, sl.anchorId));
-          slideRate[j.id] = (X(j.id) - X(sl.anchorId)) * Math.cos(phi) + (Y(j.id) - Y(sl.anchorId)) * Math.sin(phi);
+          for (const [sl, key] of [[slotLine(j, links), j.id], [slotLine2(j, links), secondBlockKey(j.id)]]) {
+            if (!sl || !jmap.has(sl.anchorId) || !jmap.has(sl.dirId)) continue;
+            const phi = Math.atan2(PY(q, sl.dirId) - PY(q, sl.anchorId), PX(q, sl.dirId) - PX(q, sl.anchorId));
+            slideRate[key] = (X(j.id) - X(sl.anchorId)) * Math.cos(phi) + (Y(j.id) - Y(sl.anchorId)) * Math.sin(phi);
+          }
         }
       }
       return { inputId: row2.inputId, vel: vel2, omega, slideRate };
@@ -14961,6 +14966,7 @@
     if (driverKind === "translation") {
       const dj = jmap.get(driverJoint);
       if (!dj || dj.type !== "slider") return null;
+      if (dj.ground && program && slot === 2) return null;
       if (!dj.ground) {
         const sl = program ? slotInputLine(dj, links, slot) : null;
         if (!sl) return null;
@@ -14989,6 +14995,14 @@
       };
     }
     return null;
+  }
+  function driverRefIssue(joints, links, driverKind, crankLink, driverJoint, { slot = 1 } = {}) {
+    if (driverKind === "rotation") return links.some((l) => l.id === crankLink) ? "no-pivot" : "missing";
+    const dj = joints.find((j) => j.id === driverJoint);
+    if (!dj) return "missing";
+    if (dj.type !== "slider") return "not-grounded-slider";
+    if (dj.ground) return slot === 2 ? "no-slot" : "not-grounded-slider";
+    return dj.slotLink ? "no-slot" : "not-grounded-slider";
   }
   function solveDriverStep(joints, links, ref, value, rate1, rate2, warmPos, refPose = warmPos) {
     let seedId, seedPos, driver;
@@ -21584,13 +21598,13 @@ ${+span.toPrecision(4)}, 0`;
   // ============================================================================
   //  SLOTTED LINK GLYPH
   // ============================================================================
-  function drawSlotBlock(ctx, at, angle, stroke, fill) {
+  function drawSlotBlock(ctx, at, angle, stroke, fill, width = 2) {
     ctx.save();
     ctx.translate(at.x, at.y);
     ctx.rotate(angle);
     ctx.fillStyle = fill;
     ctx.strokeStyle = stroke;
-    ctx.lineWidth = 2;
+    ctx.lineWidth = width;
     const w = 26, h = 12, r = 3;
     ctx.beginPath();
     ctx.moveTo(-w / 2 + r, -h / 2);
@@ -21721,7 +21735,7 @@ ${+span.toPrecision(4)}, 0`;
           const seenCams = new Set();
           for (const r of d.reactions) {
             const key = reactionKey(r), mag = reactionMag(r), prev = peaks.get(key);
-            if (!prev || mag > prev.peak) peaks.set(key, { linkId: r.linkId, jointId: r.jointId, kind: r.kind, slot: r.slot, otherLinkId: r.otherLinkId, peak: mag, atPeak: t });
+            if (!prev || mag > prev.peak) peaks.set(key, { linkId: r.linkId, jointId: r.jointId, kind: r.kind, slot: r.slot, otherLinkId: r.otherLinkId, slotLinkId: r.slotLinkId, peak: mag, atPeak: t });
             if (r.kind !== "cam" || r.contact == null || seenCams.has(r.jointId)) continue;
             seenCams.add(r.jointId);
             addCamContact(cams, t, r);
@@ -23605,7 +23619,10 @@ ${+span.toPrecision(4)}, 0`;
           return { inputs, issue: { ok: false, reason: "program-input-invalid", inputId: p.id, detail: "datum-missing" } };
         }
         const ref = p.kind === "rotation" ? buildDriverRef(joints, links, "rotation", p.linkId, null, { program: true }) : buildDriverRef(joints, links, "translation", p.datumLinkId ?? null, p.jointId, { program: true, slot: p.slot ?? 1 });
-        if (!ref) return { inputs, issue: { ok: false, reason: "program-input-invalid", inputId: p.id } };
+        if (!ref) {
+          const detail = driverRefIssue(joints, links, p.kind, p.linkId ?? null, p.jointId ?? null, { slot: p.slot ?? 1 });
+          return { inputs, issue: { ok: false, reason: "program-input-invalid", inputId: p.id, detail } };
+        }
         const error2 = checkProgram(p, { cycle: clock.cycle, kind: p.kind }).find((f) => f.severity === "error");
         if (error2) return { inputs, issue: { ok: false, reason: "program-invalid", inputId: p.id, finding: error2 } };
         const lastT = p.knots?.at(-1)?.[0];
@@ -24621,7 +24638,7 @@ ${+span.toPrecision(4)}, 0`;
               const mag = reactionMag(r);
               const key = reactionKey(r);
               const cur = peaks.get(key);
-              if (!cur || mag > cur.peak) peaks.set(key, { linkId: r.linkId, jointId: r.jointId, kind: r.kind, slot: r.slot, otherLinkId: r.otherLinkId, peak: mag, atPeak: theta });
+              if (!cur || mag > cur.peak) peaks.set(key, { linkId: r.linkId, jointId: r.jointId, kind: r.kind, slot: r.slot, otherLinkId: r.otherLinkId, slotLinkId: r.slotLinkId, peak: mag, atPeak: theta });
             }));
             const elMinMax = new Map();
             swept.forEach(({ theta, d }) => (d.elementValues || []).forEach((ev) => {
@@ -26779,7 +26796,23 @@ ${+span.toPrecision(4)}, 0`;
         flash(`${jointNames[id] || id} carries a mounted cam or gear, so its shaft stays grounded. Delete what is mounted on it first.`, 3600, "problem");
         return;
       }
-      setJoints((arr) => arr.map((j) => j.id === id ? !j.ground ? { ...j, ground: true, slotLink: void 0, slotLink2: void 0, slotAnchor2: void 0, slotDir2: void 0 } : { ...j, ground: false } : j));
+      const jj = joints.find((j) => j.id === id);
+      if (jj?.type === "slider" && !jj.ground && jj.slotLink && programs.some((p) => p.kind === "translation" && p.jointId === id)) {
+        flash(`Slider ${sliderNumbers[id] ?? "?"} is programmed along its slot, so it cannot be grounded. Remove its programmed input on the Drive step first.`, 3600, "problem");
+        return;
+      }
+      setJoints((arr) => arr.map((j) => j.id === id ? !j.ground ? {
+        ...j,
+        ground: true,
+        slotLink: void 0,
+        slotAnchor: void 0,
+        slotDir: void 0,
+        slotAngleLock: void 0,
+        slotLockTo: void 0,
+        slotLink2: void 0,
+        slotAnchor2: void 0,
+        slotDir2: void 0
+      } : { ...j, ground: false } : j));
     };
     const slotStatus = (j, which = 1) => {
       const sl = slotLineOf(j, links, which);
@@ -27348,11 +27381,11 @@ ${+span.toPrecision(4)}, 0`;
         for (const d of dynamicsCycleData) for (const r of d.reactions) {
           if (r.jointId !== jointId || !isDisplayReaction(r)) continue;
           if (linkIds && !linkIds.includes(r.linkId)) continue;
-          if (!seen.has(reactionKey(r))) seen.set(reactionKey(r), { linkId: r.linkId, jointId: r.jointId, kind: r.kind, slot: r.slot, otherLinkId: r.otherLinkId });
+          if (!seen.has(reactionKey(r))) seen.set(reactionKey(r), { linkId: r.linkId, jointId: r.jointId, kind: r.kind, slot: r.slot, otherLinkId: r.otherLinkId, slotLinkId: r.slotLinkId });
         }
         return [...seen.values()];
       };
-      const slotTag = (stub, stubs) => twinSlot(stub, stubs) ? ` (Link ${linkNumbers[stub.otherLinkId] ?? "?"} slot)` : "";
+      const slotTag = (stub, stubs) => twinSlot(stub, stubs) ? ` (Link ${linkNumbers[stub.slotLinkId ?? stub.otherLinkId] ?? "?"} slot)` : "";
       const reactionSeries = (stubs) => stubs.map((stub) => ({
         name: bodyLabel(stub.linkId) + slotTag(stub, stubs),
         kind: stub.kind,
@@ -27452,12 +27485,22 @@ ${+span.toPrecision(4)}, 0`;
         }
         const pj = joints.find((x) => x.id === id2);
         if (pj && (pj.type === "slider" || pj.type === "cam")) {
-          const slips = samples.map((k) => {
+          const two = pj.type === "slider" && !!slotLine2(pj, links);
+          const slips = [[], []];
+          for (const k of samples) {
             const ic3 = instantCenters(joints, links, k.s, linkNumbers, sliderNumbers);
-            const c = slidingContacts(joints, links, k.s, ic3).find((q) => q.jointId === id2);
-            return c ? c.slip * sf : NaN;
-          });
-          if (slips.some((v) => isFinite(v))) charts2.push({ title: "Velocity of slip", unit: `${su}/s`, tab: "linkMotion", series: [{ name: "V slip", label: React.createElement(React.Fragment, null, "V", sub("slip")), color: T.chartA, values: slips }] });
+            const cs = slidingContacts(joints, links, k.s, ic3).filter((q) => q.jointId === id2);
+            const c1 = two ? cs.find((q) => q.slot !== 2) : cs[0], c2 = two ? cs.find((q) => q.slot === 2) : null;
+            slips[0].push(c1 ? c1.slip * sf : NaN);
+            slips[1].push(c2 ? c2.slip * sf : NaN);
+          }
+          const series = two ? [[pj.slotLink, T.chartA], [pj.slotLink2, T.chartB]].map(([lk2, color], i) => ({
+            name: `V slip, Link ${linkNumbers[lk2] ?? "?"} slot`,
+            label: React.createElement(React.Fragment, null, "V", sub("slip"), ", Link ", linkNumbers[lk2] ?? "?", " slot"),
+            color,
+            values: slips[i]
+          })) : [{ name: "V slip", label: React.createElement(React.Fragment, null, "V", sub("slip")), color: T.chartA, values: slips[0] }];
+          if (series.some((q) => q.values.some((v) => isFinite(v)))) charts2.push({ title: "Velocity of slip", unit: `${su}/s`, tab: "linkMotion", series });
         }
         if (dynamicsCycleData) {
           charts2.push(...reactionCharts(reactionsAt(id2, null)));
@@ -27553,7 +27596,7 @@ ${+span.toPrecision(4)}, 0`;
         "residual_J",
         "input_table_side",
         "time_table_side",
-        ...[...stubs.values()].map((r, _, all) => `${bodyLabel(r.linkId)} at ${jointNames[r.jointId] || r.jointId} ${twinSlot(r, all) ? `Link ${linkNumbers[r.otherLinkId] ?? "?"} slot` : r.kind} (${isCoupleReaction(r) ? "N\xB7m" : "N"})`),
+        ...[...stubs.values()].map((r, _, all) => `${bodyLabel(r.linkId)} at ${jointNames[r.jointId] || r.jointId} ${twinSlot(r, all) ? `Link ${linkNumbers[r.slotLinkId ?? r.otherLinkId] ?? "?"} slot` : r.kind} (${isCoupleReaction(r) ? "N\xB7m" : "N"})`),
         ...elements.map((el) => `element ${el.id} (${el.mode === "linear" ? "N" : "N\xB7m"})`)
       ];
       const lines = [];
@@ -28454,8 +28497,16 @@ ${+span.toPrecision(4)}, 0`;
           }
           const slottedPin = !!j.slotLink && !j.slotAngleLock && !j.ground;
           if (slottedPin) {
-            drawSlotBlock(ctx, { x, y }, -drawAngle, hovered ? CT.accent : CT.sliderStroke, CT.sliderFill);
-            if (drawAngle2 != null) drawSlotBlock(ctx, { x, y }, -drawAngle2, hovered ? CT.accent : CT.sliderStroke, CT.sliderFill);
+            const blockStroke = (slot) => {
+              const input = programMode && programs.some((p2) => p2.kind === "translation" && p2.jointId === j.id && (p2.slot ?? 1) === slot);
+              return [hovered || input ? CT.accent : CT.sliderStroke, input ? 3 : 2];
+            };
+            const [stroke1, width1] = blockStroke(1);
+            drawSlotBlock(ctx, { x, y }, -drawAngle, stroke1, CT.sliderFill, width1);
+            if (drawAngle2 != null) {
+              const [stroke2, width2] = blockStroke(2);
+              drawSlotBlock(ctx, { x, y }, -drawAngle2, stroke2, CT.sliderFill, width2);
+            }
             ctx.fillStyle = CT.jointFill;
             ctx.strokeStyle = hovered ? CT.accent : CT.jointStroke;
             ctx.lineWidth = 2;
@@ -29054,7 +29105,8 @@ ${+span.toPrecision(4)}, 0`;
                   parts: [{ text: "A", m: 0 }, { text: "t", m: 1 }, { text: ` (rel. ${refName2}) ${fmt2(Math.hypot(tx, ty) * scaleFactor)} ${su}`, m: 0 }]
                 });
               } else if (ref.kind === "slot") {
-                const sl = slotLine(joints.find((j) => j.id === hoverJoint) || {}, links);
+                const slot2 = ref.slot === 2;
+                const sl = slotLineOf(joints.find((j) => j.id === hoverJoint) || {}, links, slot2 ? 2 : 1);
                 const pa = sl && P3[sl.anchorId], pb = sl && P3[sl.dirId];
                 if (pa && pb) {
                   const phi = Math.atan2(pb.y - pa.y, pb.x - pa.x);
@@ -29062,7 +29114,8 @@ ${+span.toPrecision(4)}, 0`;
                   const ax = along * Math.cos(phi), ay = along * Math.sin(phi);
                   const px = relAx - ax, py = relAy - ay;
                   const slotOmega = solution.linkKin[ref.link] ? solution.linkKin[ref.link].omega || 0 : 0;
-                  const slideRate = solution.sliderKin[hoverJoint] ? solution.sliderKin[hoverJoint].slideRate : 0;
+                  const sk = solution.sliderKin[hoverJoint], slideKin = slot2 ? sk?.second : sk;
+                  const slideRate = slideKin ? slideKin.slideRate : 0;
                   const rx = pX.x - p1.x, ry = pX.y - p1.y;
                   const nx = -slotOmega * slotOmega * rx, ny = -slotOmega * slotOmega * ry;
                   const sx = ax - nx, sy = ay - ny;
@@ -29127,7 +29180,7 @@ ${+span.toPrecision(4)}, 0`;
       if (step3 === "solve" && fbd && magnify && !playing && hoverFBD && dynamicsNow?.ok) {
         const rs = dynamicsNow.reactions.filter((x) => x.linkId === hoverFBD.linkId && x.jointId === hoverFBD.jointId && isDisplayReaction(x));
         const kindLabel2 = { pin: "pin", ground: "ground", "ground-slot": "rail", slot: "slot", lockM: "lock" };
-        const tag = (r) => twinSlot(r, rs) ? ` (Link ${linkNumbers[r.otherLinkId] ?? "?"} slot)` : rs.length > 1 ? ` (${kindLabel2[r.kind] ?? r.kind})` : "";
+        const tag = (r) => twinSlot(r, rs) ? ` (Link ${linkNumbers[r.slotLinkId ?? r.otherLinkId] ?? "?"} slot)` : rs.length > 1 ? ` (${kindLabel2[r.kind] ?? r.kind})` : "";
         const reactionCol = (r) => r.kind === "cam" || r.kind === "gear" ? CT.elementForceColor : CT.forceOverlay;
         const mItems = rs.map((r) => isCoupleReaction(r) ? { vx: 0, vy: 0, dashed: false, col: reactionCol(r), label: `M${tag(r)} ${fmt2(r.M ?? 0)} N\xB7m` } : {
           vx: r.Fx,
@@ -29137,21 +29190,23 @@ ${+span.toPrecision(4)}, 0`;
           label: `F${tag(r)} ${fmt2(Math.hypot(r.Fx, r.Fy))} \u2220${fmt2(deg(Math.atan2(r.Fy, r.Fx)))}\xB0`
         });
         const pinFs = dynamicsNow.pinForces?.[hoverFBD.linkId] || [];
+        const slotName = (id) => `Link ${linkNumbers[id] ?? "?"} slot`;
+        const twoInputs = pinFs.filter((f) => f.input).length > 1;
         for (const f of pinFs) mItems.push({
           vx: f.Fx,
           vy: f.Fy,
           dashed: false,
           col: f.input ? CT.torqueColor : CT.forceOverlay,
-          label: `${f.input ? "Input force" : `F (Link ${linkNumbers[f.linkId] ?? "?"} slot)`} ${fmt2(Math.hypot(f.Fx, f.Fy))} \u2220${fmt2(deg(Math.atan2(f.Fy, f.Fx)))}\xB0`
+          label: `${f.input ? `Input force${twoInputs ? ` (${slotName(f.linkId)})` : ""}` : `F (${slotName(f.linkId)})`} ${fmt2(Math.hypot(f.Fx, f.Fy))} \u2220${fmt2(deg(Math.atan2(f.Fy, f.Fx)))}\xB0`
         });
-        for (const r of dynamicsNow.reactions) {
-          if (r.kind !== "forceS" || r.linkId !== hoverFBD.linkId || r.jointId !== hoverFBD.jointId) continue;
+        const slides = dynamicsNow.reactions.filter((r) => r.kind === "forceS" && r.linkId === hoverFBD.linkId && r.jointId === hoverFBD.jointId);
+        for (const r of slides) {
           mItems.push({
             vx: r.Fx,
             vy: r.Fy,
             dashed: false,
             col: CT.torqueColor,
-            label: `Input force ${fmt2(Math.hypot(r.Fx, r.Fy))} \u2220${fmt2(deg(Math.atan2(r.Fy, r.Fx)))}\xB0`
+            label: `Input force${slides.length > 1 ? ` (${slotName(r.slotLinkId ?? r.otherLinkId)})` : ""} ${fmt2(Math.hypot(r.Fx, r.Fy))} \u2220${fmt2(deg(Math.atan2(r.Fy, r.Fx)))}\xB0`
           });
         }
         for (const el of elements) {
@@ -29420,7 +29475,7 @@ ${+span.toPrecision(4)}, 0`;
           ctx.setLineDash([]);
         }
       }
-    }, [joints, links, elements, img, imgOpacity, showImg, imgOrigin, view, resizeTick, step3, pendingLink, tool, placingJoint, hoverJoint, focus, hoverItem, solution, groundLink, driverKind, crankLink, driverJoint, linkNumbers, sliderNumbers, jointNames, theta2, s2, dimensions2, dimDraft, hoverDimId, hoverRef, angleMeasures, measureDraft, showAngleMeasures, unitLabel, scaleFactor, snapGrid, calibrating, calibPts, dark, pendingSlider, pendingGear, pendingCam, pairPick, pairCandidates, cursorWorld, isFrameLink, overlayMode, magnify, playing, fbdOn, dynamicsNow, effectiveLinks, explodeFactor, gravityOn, gravityMag, hoverFBD, showPlots, fullPaths, exportPaths, runShown, posCycle, traceJoints, traceIndices, refineTrace, showGhosts, showEquiv, showCamContact, fbdShowValues, thetaRange, sRange, deadPoints, resultsTab, balanceResult, balanceClassic, slotTravel, icNow, icMode, icBody, icStep, portsNow, maNow, centrodeOn, centrodeData, slipNow, traceRefineTick, showAxes, sliderDatums, showSliderDim]);
+    }, [joints, links, elements, img, imgOpacity, showImg, imgOrigin, view, resizeTick, step3, pendingLink, tool, placingJoint, hoverJoint, focus, hoverItem, solution, groundLink, driverKind, crankLink, driverJoint, linkNumbers, sliderNumbers, jointNames, theta2, s2, dimensions2, dimDraft, hoverDimId, hoverRef, angleMeasures, measureDraft, showAngleMeasures, unitLabel, scaleFactor, snapGrid, calibrating, calibPts, dark, pendingSlider, pendingGear, pendingCam, pairPick, pairCandidates, cursorWorld, isFrameLink, overlayMode, magnify, playing, fbdOn, dynamicsNow, effectiveLinks, explodeFactor, gravityOn, gravityMag, hoverFBD, showPlots, fullPaths, exportPaths, runShown, posCycle, traceJoints, traceIndices, refineTrace, showGhosts, showEquiv, showCamContact, fbdShowValues, thetaRange, sRange, deadPoints, resultsTab, balanceResult, balanceClassic, slotTravel, icNow, icMode, icBody, icStep, portsNow, maNow, centrodeOn, centrodeData, slipNow, traceRefineTick, showAxes, sliderDatums, showSliderDim, inputSliderIds, programMode, programs]);
     useEffect(() => {
       syncCanvasCursor();
     });

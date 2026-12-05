@@ -5,7 +5,7 @@ authors:
     given-names: "Tareq"
     orcid: "https://orcid.org/0000-0002-3907-7203"
 title: "KineMech: Planar mechanism kinematics, dynamics and synthesis"
-version: "6.0.0"
+version: "6.0.1"
 doi: "10.5281/zenodo.21843046"
-date-released: 2026-12-03
+date-released: 2026-12-05
 url: "https://github.com/tareqzobaer/kinemech"
