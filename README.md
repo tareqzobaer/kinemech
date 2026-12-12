@@ -9,7 +9,7 @@ browser. You can draw a linkage, calculate its motion and forces, simulate it
 under applied loads, synthesize a mechanism, or design cams and gears.
 
 Use it at **[kinemech.app](https://kinemech.app/)**. No installation or account
-is needed. The current version is **6.0.1**.
+is needed. The current version is **6.1.0**.
 
 The app has four tools:
 
@@ -36,10 +36,15 @@ and reports input limits and singular positions.
 
 Position, velocity and acceleration are calculated from the mechanism's
 constraint equations. You can inspect the vectors, draw velocity and
-acceleration polygons, and plot results over a crank revolution. Angle
-measurements read an angle live as the mechanism moves. A plain pin-jointed
-four-bar also gets a Grashof classification and minimum and maximum
-transmission angles.
+acceleration polygons, and plot results over a crank revolution. A plain
+pin-jointed four-bar also gets a Grashof classification and minimum and
+maximum transmission angles.
+
+Measurements read an angle, a distance, a horizontal or vertical offset, or
+a point's distance from a line, live as the mechanism moves, and can be
+plotted. Each moving joint has a velocity and an acceleration hodograph in
+the plot list, and traced paths can show their evolutes. Pin up to eight
+poses on the canvas to compare positions during playback.
 
 The instant center of every pair of bodies is listed and drawn, and
 constructed step by step by Kennedy's rule beside its linear graph. The same
@@ -58,10 +63,12 @@ or any of the cam motion laws.
 Any moving link's angle can be an input, and so can a slider's travel on a
 fixed rail or in a moving slot. A link that touches no fixed pivot is read by
 its angle from the horizontal, and its input torque is a couple braced
-against the frame. A slider in a moving slot is read by its travel along the
-slot. Its input force acts like a hydraulic cylinder: it pushes the slider
-along the slot and pushes back equally on the slotted link. A pin in two
-slots can be driven along either slot or both.
+against the frame. Two moving links that share a pin can be driven by the
+angle between them, as at an elbow. That motor applies equal and opposite
+torques to the two links. A slider in a moving slot is read by its travel
+along the slot. Its input force acts like a hydraulic cylinder: it pushes
+the slider along the slot and pushes back equally on the slotted link. A pin
+in two slots can be driven along either slot or both.
 
 The Analyzer walks the whole period and reports each input's torque or
 force. If the mechanism cannot assemble partway, it says when and why. For
@@ -74,9 +81,11 @@ Profiler as the motion of a cam. **Simulate** still takes a single input.
 
 Enter mass, moment of inertia and center of gravity for each moving link.
 With the motion prescribed or programmed, kinetostatic analysis calculates
-the joint reactions and the torque or force each input needs to produce it. Gravity, point
-forces, applied torques, linear and torsional springs, dampers and flywheels
-can be included. Contacts are frictionless.
+the joint reactions and the torque or force each input needs to produce it.
+Gravity, point forces, applied torques, linear and torsional springs,
+dampers and flywheels can be included. Gravity can point in any direction,
+and a point force can stay fixed in the drawing or turn with its link.
+Contacts are frictionless.
 
 The results include an exploded free-body diagram, force and torque plots,
 shaking force and peak reactions. For conjugate cams, the analysis shows
@@ -248,13 +257,13 @@ Planetary trains remain in Gears because Analyzer meshes have fixed centers.
 
 ## Getting started
 
-Choose a tool from the empty workspace or load one of the twenty-four
+Choose a tool from the empty workspace or load one of the twenty-five
 example mechanisms. Examples cover linkages, sliders and quick return, gears,
 cams, forces and motion, balancing, and programmed inputs. They include a
 Jansen walking linkage, a radial engine, a falling four-bar, an engine with a
 gas force and flywheel, a pin in two crossed slots that traces a figure
-eight, a five-bar driven by its two floating links, and a lever raised by a
-hydraulic cylinder.
+eight, a five-bar driven by its two floating links, a two-link arm driven at
+its shoulder and elbow, and a lever raised by a hydraulic cylinder.
 
 Every tool has undo and redo, and a light or dark theme. The tools also work
 by touch on phones and tablets: drag to pan and pinch to zoom. On a phone,
@@ -297,12 +306,15 @@ app reports that autosave is unavailable; save to a file before closing.
 To share a design, choose **Share link** in any tool's "···" menu. It creates
 a short address, and anyone with it can open the design. The dialog says
 what will be stored before you create the link, and a reference image is
-always left out. Links expire after 2 days, but anyone who opened one can
+always left out. Links expire after 7 days, but anyone who opened one can
 save a copy that stays.
 
-Plots and simulation runs export as CSV. The Profiler exports profile
-coordinates and, with the follower modeled, its response and the vibration
-spectrum. Gears exports geometry as CSV and SVG. The Analyzer,
+Plots and simulation runs export as CSV. Joint CSV includes the velocity
+and acceleration components, and measurement CSV includes each reading and
+its rate. To save the Analyzer's current view as a PNG, choose
+**Save mechanism or drawing** in its "···" menu. The Profiler exports
+profile coordinates and, with the follower modeled, its response and the
+vibration spectrum. Gears exports geometry as CSV and SVG. The Analyzer,
 Synthesizer and Profiler also export animated GIFs. Analyzer GIFs can include
 the velocity and acceleration polygon panel.
 

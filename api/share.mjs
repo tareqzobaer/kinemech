@@ -27,7 +27,7 @@ function mechanismDocumentIssue(data) {
       return "Every link needs an ID and must refer to joints in the mechanism.";
     }
   }
-  for (const field of ["theta2", "w2", "al2", "s2", "v2", "a2", "gravityMag", "imgOpacity"]) {
+  for (const field of ["theta2", "w2", "al2", "s2", "v2", "a2", "gravityMag", "gravityDir", "imgOpacity"]) {
     if (data[field] != null && !Number.isFinite(data[field])) return `The ${field} value must be a finite number.`;
   }
   if (data.scaleFactor != null && !(Number.isFinite(data.scaleFactor) && data.scaleFactor > 0)) {
@@ -36,6 +36,9 @@ function mechanismDocumentIssue(data) {
   for (const body of [...joints, ...links]) {
     if (body.loads != null && (!Array.isArray(body.loads) || body.loads.some((load) => !record(load)))) {
       return "Loads must be a list of objects.";
+    }
+    if (body.loads?.some((load) => "frame" in load && (load.frame !== "link" || !links.includes(body)))) {
+      return "Only a link load can use the link frame.";
     }
   }
   return null;
@@ -183,12 +186,28 @@ async function decodeShare(token) {
   }
 }
 
+// src/gears/math.js
+var GEAR_LIMITS = Object.freeze({ zMin: 6, zMax: 200, alphaMin: 10, alphaMax: 35, mMin: 0.1, mMax: 100 });
+var TOOTH_SYSTEMS = Object.freeze({
+  fd20: { alpha: 20, k: 1, c: 0.25 },
+  fd25: { alpha: 25, k: 1, c: 0.25 },
+  fd14_5: { alpha: 14.5, k: 1, c: 0.25 },
+  stub20: { alpha: 20, k: 0.8, c: 0.2 }
+});
+var TAU = 2 * Math.PI;
+
+// src/engine/core.js
+var TAU2 = Math.PI * 2;
+var isRelativeInput = (inp) => inp.baseLinkId != null;
+var SLIDER_ANGLE_SNAP = Math.PI / 12;
+var SLIDER_ANGLE_SNAP_TOL = Math.PI / 120;
+
 // src/cam/fit.js
-var TAU = Math.PI * 2;
+var TAU3 = Math.PI * 2;
 
 // src/cam/program.js
 var PI = Math.PI;
-var TAU2 = Math.PI * 2;
+var TAU4 = Math.PI * 2;
 var D2R = Math.PI / 180;
 var MT_C = 1 / (1 / 8 + 1 / (4 * PI));
 var MT_S1 = MT_C / (32 * PI) - MT_C / (16 * PI * PI);
@@ -306,11 +325,11 @@ var LAWS = {
     key: "cycloidal",
     label: "Cycloidal",
     Cv: 2,
-    Ca: TAU2,
+    Ca: TAU4,
     continuity: "s\u2033 continuous, s\u2034 jumps at both ends",
     f: (x) => {
-      const c = Math.cos(TAU2 * x), s = Math.sin(TAU2 * x);
-      return [x - s / TAU2, 1 - c, TAU2 * s, TAU2 * TAU2 * c];
+      const c = Math.cos(TAU4 * x), s = Math.sin(TAU4 * x);
+      return [x - s / TAU4, 1 - c, TAU4 * s, TAU4 * TAU4 * c];
     }
   },
   modTrapezoid: {
@@ -414,6 +433,9 @@ function readProgramDocument(data, defaults = { T: 1, cycle: true }) {
     if (p.kind !== "rotation" && p.kind !== "translation") return fail(`${where} must drive a rotation or translation.`);
     if (!documentId(p.kind === "rotation" ? p.linkId : p.jointId)) return fail(`${where} needs an input link or slider ID.`);
     if (p.kind === "translation" && p.datumLinkId != null && !documentId(p.datumLinkId)) return fail(`${where} has an invalid slider datum link ID.`);
+    if ("baseLinkId" in p && (p.kind !== "rotation" || !documentId(p.baseLinkId))) {
+      return fail(where + " needs a valid base link for a rotation.");
+    }
     if (p.slot !== void 0 && (p.kind !== "translation" || p.slot !== 1 && p.slot !== 2)) return fail(`${where} has an invalid slot number.`);
     const issue = programStructureIssue(p);
     if (issue) return fail(`${where}: ${issue.message}`);
@@ -423,7 +445,7 @@ function readProgramDocument(data, defaults = { T: 1, cycle: true }) {
     if (knots.some(([t], k) => k && !(t > knots[k - 1][0]))) return fail(`${where}: knot times must increase between 0 and T.`);
     programs.push({ ...p, knots, types: p.types === void 0 ? new Array(last).fill(SPLINE) : [...p.types], ends: p.ends ?? "periodic" });
   }
-  const legacyDatum = programs.find((p) => p.kind === "rotation")?.linkId ?? null;
+  const legacyDatum = programs.find((p) => p.kind === "rotation" && !isRelativeInput(p))?.linkId ?? null;
   for (const p of programs) {
     if (p.kind === "translation" && p.datumLinkId === void 0) p.datumLinkId = legacyDatum;
   }
@@ -431,7 +453,8 @@ function readProgramDocument(data, defaults = { T: 1, cycle: true }) {
 }
 
 // src/share-policy.js
-var SHARE_TTL_SECONDS = 2 * 24 * 60 * 60;
+var SHARE_TTL_SECONDS = 7 * 24 * 60 * 60;
+var SHARE_TTL_DAYS = SHARE_TTL_SECONDS / 86400;
 var SHARE_ID_LENGTH = 12;
 var SHARE_CREATE_PER_HOUR = 20;
 var SHARE_LOOKUP_PER_TEN_MINUTES = 100;
