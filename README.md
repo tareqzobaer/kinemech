@@ -9,7 +9,7 @@ browser. You can draw a linkage, calculate its motion and forces, simulate it
 under applied loads, synthesize a mechanism, or design cams and gears.
 
 Use it at **[kinemech.app](https://kinemech.app/)**. No installation or account
-is needed. The current version is **6.1.0**.
+is needed. The current version is **6.3.0**.
 
 The app has four tools:
 
@@ -32,7 +32,8 @@ Draw a mechanism from pin joints, sliders, gears, rotating slots and
 cam-follower pairs. Links can join two, three or more joints, and a mechanism
 can have several loops. A pin can ride slots in two links at once, as where
 two slotted links cross. The solver checks degrees of freedom before solving
-and reports input limits and singular positions.
+and reports input limits and singular positions. It also names any
+constraint that repeats another, so you can remove it before choosing inputs.
 
 Position, velocity and acceleration are calculated from the mechanism's
 constraint equations. You can inspect the vectors, draw velocity and
@@ -58,10 +59,12 @@ A mechanism needs one input per degree of freedom. For two or more, choose
 **Program motion** on the Drive step and give each input its own motion over
 time. Draw each program as points on a plot, type them into a table or paste
 them. The segments between points can be smooth splines, constant velocity
-or any of the cam motion laws.
+or any of the cam motion laws. In the Analyzer, you can also set the speed
+and acceleration at any point.
 
-Any moving link's angle can be an input, and so can a slider's travel on a
-fixed rail or in a moving slot. A link that touches no fixed pivot is read by
+**Add an input** sorts the choices into link angles, relative angles,
+sliders and joint coordinates. Any moving link's angle can be an input, and
+so can a slider's travel on a fixed rail or in a moving slot. A link that touches no fixed pivot is read by
 its angle from the horizontal, and its input torque is a couple braced
 against the frame. Two moving links that share a pin can be driven by the
 angle between them, as at an elbow. That motor applies equal and opposite
@@ -69,6 +72,10 @@ torques to the two links. A slider in a moving slot is read by its travel
 along the slot. Its input force acts like a hydraulic cylinder: it pushes
 the slider along the slot and pushes back equally on the slotted link. A pin
 in two slots can be driven along either slot or both.
+
+A moving joint can also be driven by its x or y coordinate from the sketch
+origin, or by both, as a plotter drives its pen. On Solve, the axes show by
+default and a panel in the canvas corner reads each driven coordinate.
 
 The Analyzer walks the whole period and reports each input's torque or
 force. If the mechanism cannot assemble partway, it says when and why. For
@@ -172,7 +179,8 @@ deterministic.
 
 **Function generation.** Specify three, four or five precision points, with
 optional Chebyshev spacing. The solver uses Freudenstein's equation, ranks
-multiple solutions and reports structural error over the domain.
+multiple solutions and reports structural error over the domain. **More**
+fits 6 to 24 points by least squares and reports the error at each point.
 
 **Quick return.** Design an offset slider-crank, four-bar crank-rocker,
 drag-link six-bar or Whitworth six-bar for a required time ratio. The achieved
@@ -257,13 +265,14 @@ Planetary trains remain in Gears because Analyzer meshes have fixed centers.
 
 ## Getting started
 
-Choose a tool from the empty workspace or load one of the twenty-five
+Choose a tool from the empty workspace or load one of the twenty-six
 example mechanisms. Examples cover linkages, sliders and quick return, gears,
 cams, forces and motion, balancing, and programmed inputs. They include a
 Jansen walking linkage, a radial engine, a falling four-bar, an engine with a
 gas force and flywheel, a pin in two crossed slots that traces a figure
-eight, a five-bar driven by its two floating links, a two-link arm driven at
-its shoulder and elbow, and a lever raised by a hydraulic cylinder.
+eight, a five-bar driven by its two floating links, a five-bar plotter that
+draws a rounded square, a two-link arm driven at its shoulder and elbow, and
+a lever raised by a hydraulic cylinder.
 
 Every tool has undo and redo, and a light or dark theme. The tools also work
 by touch on phones and tablets: drag to pan and pinch to zoom. On a phone,
@@ -335,4 +344,4 @@ KineMech is released under the [MIT License](LICENSE).
 
 If you use KineMech in research or teaching material, please cite its Zenodo
 DOI: [10.5281/zenodo.21843046](https://doi.org/10.5281/zenodo.21843046).
-[CITATION.cff](CITATION.cff) contains the citation details for version 6.0.1.
+[CITATION.cff](CITATION.cff) contains the citation details for version 6.3.0.

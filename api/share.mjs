@@ -198,6 +198,7 @@ var TAU = 2 * Math.PI;
 
 // src/engine/core.js
 var TAU2 = Math.PI * 2;
+var isCoordinateInput = (inp) => inp.axis === "x" || inp.axis === "y";
 var isRelativeInput = (inp) => inp.baseLinkId != null;
 var SLIDER_ANGLE_SNAP = Math.PI / 12;
 var SLIDER_ANGLE_SNAP_TOL = Math.PI / 120;
@@ -396,6 +397,9 @@ function programStructureIssue(prog) {
     if (!Array.isArray(row) || row.length < 2 || !Number.isFinite(row[0]) || !Number.isFinite(row[1])) {
       return issue(i, `Knot ${i + 1} needs a finite time and value.`);
     }
+    if (row.length > 4 || [2, 3].some((k) => k < row.length && row[k] !== null && !Number.isFinite(row[k]))) {
+      return issue(i, `Knot ${i + 1} can have a speed and acceleration. Use numbers or leave them blank.`);
+    }
     if (i === 0 && Math.abs(row[0]) > 1e-12) return issue(i, "The first knot must be at t = 0.");
     if (i && !(row[0] > knots[i - 1][0])) return issue(i, `Knot times must increase: knot ${i + 1} is not after knot ${i}.`);
   }
@@ -408,6 +412,12 @@ function programStructureIssue(prog) {
   }
   if (prog.ends !== void 0 && prog.ends !== "rest" && prog.ends !== "periodic") return issue(null, "Program ends must be rest or periodic.");
   return null;
+}
+function programKnots(knots, cycle) {
+  return knots.map(([t, y], i) => {
+    const [, , v, a] = knots[cycle && i === knots.length - 1 ? 0 : i];
+    return a != null ? [t, y, v ?? null, a] : v != null ? [t, y, v] : [t, y];
+  });
 }
 
 // src/app/program-document.js
@@ -432,6 +442,9 @@ function readProgramDocument(data, defaults = { T: 1, cycle: true }) {
     ids.add(p.id);
     if (p.kind !== "rotation" && p.kind !== "translation") return fail(`${where} must drive a rotation or translation.`);
     if (!documentId(p.kind === "rotation" ? p.linkId : p.jointId)) return fail(`${where} needs an input link or slider ID.`);
+    if ("axis" in p && (p.kind !== "translation" || !isCoordinateInput(p) || "slot" in p || "datumLinkId" in p)) {
+      return fail(where + " needs an x or y coordinate without a slider datum or slot.");
+    }
     if (p.kind === "translation" && p.datumLinkId != null && !documentId(p.datumLinkId)) return fail(`${where} has an invalid slider datum link ID.`);
     if ("baseLinkId" in p && (p.kind !== "rotation" || !documentId(p.baseLinkId))) {
       return fail(where + " needs a valid base link for a rotation.");
@@ -441,13 +454,15 @@ function readProgramDocument(data, defaults = { T: 1, cycle: true }) {
     if (issue) return fail(`${where}: ${issue.message}`);
     const last = p.knots.length - 1;
     if (Math.abs(p.knots[last][0] - clock.T) > 1e-9 * clock.T) return fail(`${where} must end at the program duration T.`);
-    const knots = p.knots.map(([t, y], k) => [k === 0 ? 0 : k === last ? clock.T : t, y]);
+    const knots = programKnots(p.knots, clock.cycle);
+    knots[0][0] = 0;
+    knots[last][0] = clock.T;
     if (knots.some(([t], k) => k && !(t > knots[k - 1][0]))) return fail(`${where}: knot times must increase between 0 and T.`);
     programs.push({ ...p, knots, types: p.types === void 0 ? new Array(last).fill(SPLINE) : [...p.types], ends: p.ends ?? "periodic" });
   }
   const legacyDatum = programs.find((p) => p.kind === "rotation" && !isRelativeInput(p))?.linkId ?? null;
   for (const p of programs) {
-    if (p.kind === "translation" && p.datumLinkId === void 0) p.datumLinkId = legacyDatum;
+    if (p.kind === "translation" && !isCoordinateInput(p) && p.datumLinkId === void 0) p.datumLinkId = legacyDatum;
   }
   return { ok: true, data: { ...data, programs, clock, clockT } };
 }
