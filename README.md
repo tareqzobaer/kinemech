@@ -9,7 +9,7 @@ browser. You can draw a linkage, calculate its motion and forces, simulate it
 under applied loads, synthesize a mechanism, or design cams and gears.
 
 Use it at **[kinemech.app](https://kinemech.app/)**. No installation or account
-is needed. The current version is **6.3.0**.
+is needed. The current version is **6.10.0**.
 
 The app has four tools:
 
@@ -22,18 +22,20 @@ The app has four tools:
 
 Designs pass directly between the tools. A synthesized linkage opens in the
 Analyzer. A traced joint path goes to the Synthesizer. The Profiler supplies
-cam profiles, and Gears supplies tooth designs for fixed-center meshes.
+cam profiles, and Gears supplies tooth designs for gear meshes and planetary
+sets.
 
 ![Jansen walking linkage in KineMech](jensen.gif)
 
 ## Analysis
 
-Draw a mechanism from pin joints, sliders, gears, rotating slots and
-cam-follower pairs. Links can join two, three or more joints, and a mechanism
-can have several loops. A pin can ride slots in two links at once, as where
-two slotted links cross. The solver checks degrees of freedom before solving
-and reports input limits and singular positions. It also names any
-constraint that repeats another, so you can remove it before choosing inputs.
+Draw a mechanism from pin joints, sliders on straight or curved guides, gears,
+planet gears, racks, rotating slots and cam-follower pairs. Links can join two,
+three or more joints, and a mechanism can have several loops. A pin can ride
+slots in two links at once, as where two slotted links cross. The solver checks
+degrees of freedom before solving and reports input limits and singular
+positions. It also names any constraint that repeats another, so you can remove
+it before choosing inputs.
 
 Position, velocity and acceleration are calculated from the mechanism's
 constraint equations. You can inspect the vectors, draw velocity and
@@ -53,6 +55,23 @@ tab gives the velocity of slip at each sliding and cam contact, the velocity
 ratio and mechanical advantage between the input and an output point, the
 fixed and moving centrodes of a pair, and the jerk of every joint and link.
 
+### Racks, planet gears and curved guides
+
+A pinion on a fixed shaft can mesh with a rack, which is a grounded slider or
+is cut into a moving link. A stop may come only after several turns of the
+pinion. The play bar, the results and the plots then read the full angle.
+
+A gear on a moving pin is a planet, and the link that joins its center to the
+other gear's is the carrier. Each gear turns with one link, or the frame holds
+it. A sun, a planet and a ring are edited as one set: a change to one radius
+sets the other two, and the card gives the speed ratio and checks the tooth
+counts. The Analyzer solves one planet, so its tooth forces are for that planet
+carrying the whole load.
+
+A slider can ride a curved guide fixed to the frame: an arc through three
+points, or a smooth curve through more. As an input, it is read by its distance
+along the guide.
+
 ### Programmed inputs
 
 A mechanism needs one input per degree of freedom. For two or more, choose
@@ -64,14 +83,17 @@ and acceleration at any point.
 
 **Add an input** sorts the choices into link angles, relative angles,
 sliders and joint coordinates. Any moving link's angle can be an input, and
-so can a slider's travel on a fixed rail or in a moving slot. A link that touches no fixed pivot is read by
-its angle from the horizontal, and its input torque is a couple braced
-against the frame. Two moving links that share a pin can be driven by the
-angle between them, as at an elbow. That motor applies equal and opposite
-torques to the two links. A slider in a moving slot is read by its travel
-along the slot. Its input force acts like a hydraulic cylinder: it pushes
-the slider along the slot and pushes back equally on the slotted link. A pin
-in two slots can be driven along either slot or both.
+so can a slider's travel on a fixed rail or in a moving slot. A link that
+touches no fixed pivot is read by its angle from the horizontal, and its input
+torque is a couple braced against the frame. Two moving links that share a pin
+can be driven by the angle between them, as at an elbow. That motor applies
+equal and opposite torques to the two links. The same angle can be the single
+input of **Prescribe motion** and **Apply torque**.
+
+A slider in a moving slot is read by its travel along the slot. Its input force
+acts like a hydraulic cylinder: it pushes the slider along the slot and pushes
+back equally on the slotted link. A pin in two slots can be driven along either
+slot or both.
 
 A moving joint can also be driven by its x or y coordinate from the sketch
 origin, or by both, as a plotter drives its pen. On Solve, the axes show by
@@ -94,10 +116,16 @@ dampers and flywheels can be included. Gravity can point in any direction,
 and a point force can stay fixed in the drawing or turn with its link.
 Contacts are frictionless.
 
+A spring can have a constant rate or read its force from a table of stretch,
+for a progressive spring, a bump stop, a gap, or a spring that only pulls. A
+torsion spring's table is moment against angle.
+
 The results include an exploded free-body diagram, force and torque plots,
 shaking force and peak reactions. For conjugate cams, the analysis shows
 which cam carries the load and where the load transfers between them. A pin
 that rides two slots appears as its own body, with the force from each slot.
+To read the forces and moments on one body, pause, turn on the magnifier button
+and hover over a joint of the free-body diagram.
 
 The Balancing tab places counterweights on any moving links to minimize the
 shaking force, or checks counterweights you place yourself, and compares the
@@ -260,19 +288,22 @@ determinate.
 
 Use **Open in Gears** on an Analyzer mesh to design its teeth. **Use in
 Analyzer** returns the tooth counts and pressure angle at the existing
-centers. Profile shift is not reproduced in the Analyzer's tooth drawing.
-Planetary trains remain in Gears because Analyzer meshes have fixed centers.
+centers. A rack and pinion also returns its pitch radius. A planetary set with
+one planet size opens whole in the planetary view, and its tooth counts return
+to all three gears. Profile shift is not reproduced in the Analyzer's tooth
+drawing.
 
 ## Getting started
 
-Choose a tool from the empty workspace or load one of the twenty-six
-example mechanisms. Examples cover linkages, sliders and quick return, gears,
-cams, forces and motion, balancing, and programmed inputs. They include a
-Jansen walking linkage, a radial engine, a falling four-bar, an engine with a
-gas force and flywheel, a pin in two crossed slots that traces a figure
-eight, a five-bar driven by its two floating links, a five-bar plotter that
-draws a rounded square, a two-link arm driven at its shoulder and elbow, and
-a lever raised by a hydraulic cylinder.
+Choose a tool from the empty workspace or load one of the thirty-five
+example mechanisms. Examples cover linkages, sliders and quick return, gears
+and racks, cams, forces and motion, balancing, joint motors and programmed
+inputs. They include a Jansen walking linkage, a radial engine, a falling
+four-bar, an engine with a gas force and flywheel, rack-and-pinion steering, a
+planetary gear set with a held ring, a suspension on a progressive spring, an
+overhead door on a curved track, a pin in two crossed slots that traces a
+figure eight, a five-bar plotter that draws a rounded square, a two-link arm
+driven at its shoulder and elbow, and a lever raised by a hydraulic cylinder.
 
 Every tool has undo and redo, and a light or dark theme. The tools also work
 by touch on phones and tablets: drag to pan and pinch to zoom. On a phone,
@@ -281,7 +312,8 @@ turn it sideways for room for the canvas and both side panels.
 The Analyzer has five steps:
 
 1. **Topology:** place joints, connect links or spring-damper elements, and
-   choose the ground joints. A pin can ride a slot in one link or in two.
+   choose the ground joints. A pin can ride a slot in one link or in two. Gears,
+   pinions and cams can be placed by clicking, or by typing a center and radius.
 2. **Geometry:** set dimensions and length units. To trace an image,
    calibrate it using two points and a known distance. Gear and cam cards
    open their design tools.
@@ -344,4 +376,4 @@ KineMech is released under the [MIT License](LICENSE).
 
 If you use KineMech in research or teaching material, please cite its Zenodo
 DOI: [10.5281/zenodo.21843046](https://doi.org/10.5281/zenodo.21843046).
-[CITATION.cff](CITATION.cff) contains the citation details for version 6.3.0.
+[CITATION.cff](CITATION.cff) contains the citation details for version 6.10.0.

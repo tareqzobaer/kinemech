@@ -13,9 +13,21 @@ function mechanismDocumentIssue(data) {
       return `The ${field} must be a list of objects.`;
     }
   }
+  if (data.elements?.some((el) => el.table != null && (!Array.isArray(el.table) || el.table.some((r) => !Array.isArray(r) || !Number.isFinite(r[0]) || !Number.isFinite(r[1]))))) {
+    return "A spring's table must be a list of number pairs.";
+  }
   const joints = data.joints || [], links = data.links || [];
   if (joints.some((j) => !documentId(j.id) || !Number.isFinite(j.x) || !Number.isFinite(j.y))) {
     return "Every joint needs an ID and finite coordinates.";
+  }
+  if (joints.some((j) => j.rack != null && !(record(j.rack) && (j.rack.kind === "slider" ? documentId(j.rack.jointId) : j.rack.kind === "link" && documentId(j.rack.linkId))))) {
+    return "A rack must name the slider or the link that carries it.";
+  }
+  if (joints.some((j) => j.guide != null && !(record(j.guide) && ["arc", "spline"].includes(j.guide.kind) && Array.isArray(j.guide.pts) && j.guide.pts.every((p) => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]))))) {
+    return "A curved guide must be an arc or a smooth curve through a list of points.";
+  }
+  if (joints.some((j) => j.guide != null && !j.guide.pts.some(([x, y]) => Math.hypot(x - j.guide.pts[0][0], y - j.guide.pts[0][1]) > 1e-9))) {
+    return "A curved guide needs at least two different points.";
   }
   const jointIds = new Set(joints.map((j) => j.id));
   if (jointIds.size !== joints.length || new Set(links.map((l) => l.id)).size !== links.length) {
