@@ -9,7 +9,7 @@ browser. You can draw a linkage, calculate its motion and forces, simulate it
 under applied loads, synthesize a mechanism, or design cams and gears.
 
 Use it at **[kinemech.app](https://kinemech.app/)**. No installation or account
-is needed. The current version is **6.10.0**.
+is needed. The current version is **7.0.0**.
 
 The app has four tools:
 
@@ -30,10 +30,10 @@ sets.
 ## Analysis
 
 Draw a mechanism from pin joints, sliders on straight or curved guides, gears,
-planet gears, racks, rotating slots and cam-follower pairs. Links can join two,
-three or more joints, and a mechanism can have several loops. A pin can ride
-slots in two links at once, as where two slotted links cross. The solver checks
-degrees of freedom before solving and reports input limits and singular
+planet gears, racks, belts, chains, rotating slots and cam-follower pairs. Links
+can join two, three or more joints, and a mechanism can have several loops. A pin
+can ride slots in two links at once, as where two slotted links cross. The solver
+checks degrees of freedom before solving and reports input limits and singular
 positions. It also names any constraint that repeats another, so you can remove
 it before choosing inputs.
 
@@ -55,7 +55,7 @@ tab gives the velocity of slip at each sliding and cam contact, the velocity
 ratio and mechanical advantage between the input and an output point, the
 fixed and moving centrodes of a pair, and the jerk of every joint and link.
 
-### Racks, planet gears and curved guides
+### Racks, planet gears, belts and curved guides
 
 A pinion on a fixed shaft can mesh with a rack, which is a grounded slider or
 is cut into a moving link. A stop may come only after several turns of the
@@ -67,6 +67,14 @@ it. A sun, a planet and a ring are edited as one set: a change to one radius
 sets the other two, and the card gives the speed ratio and checks the tooth
 counts. The Analyzer solves one planet, so its tooth forces are for that planet
 carrying the whole load.
+
+A belt or a chain joins two wheels on separate shafts. An open belt and a chain
+turn both wheels the same way. A crossed belt turns them opposite ways. One wheel
+can ride a moving pin, as in an arm whose belt keeps its hand level. The card sets
+the radii, the ratio and the initial tension. The force analysis gives the pull in
+both sides, the load on the shaft and the friction the belt needs. It also says
+when the slack side goes loose, and how much initial tension prevents it. The belt
+does not stretch or slip.
 
 A slider can ride a curved guide fixed to the frame: an arc through three
 points, or a smooth curve through more. As an input, it is read by its distance
@@ -123,9 +131,16 @@ torsion spring's table is moment against angle.
 The results include an exploded free-body diagram, force and torque plots,
 shaking force and peak reactions. For conjugate cams, the analysis shows
 which cam carries the load and where the load transfers between them. A pin
-that rides two slots appears as its own body, with the force from each slot.
+that rides two slots appears as its own body, with the force from each slot. A
+spring or damper shows its force on each body it pulls or pushes.
 To read the forces and moments on one body, pause, turn on the magnifier button
 and hover over a joint of the free-body diagram.
+
+Gears, belts and chains can need several input turns before the mechanism
+repeats. A 3:1 belt needs three. The plots, peaks, CSV, flywheel size and
+balancing then cover all of those turns. If the ratio does not repeat within 32
+turns, the results cover the first 32 and say so. A torsion spring on a turning
+shaft winds up over these turns, and its moment grows.
 
 The Balancing tab places counterweights on any moving links to minimize the
 shaking force, or checks counterweights you place yourself, and compares the
@@ -236,7 +251,13 @@ The Profiler supports plate, cylindrical and linear cams. Plate followers
 can be knife-edge, roller, flat-faced or spherical-faced, mounted in-line,
 offset or pivoted. Results include displacement, velocity, acceleration and
 jerk charts, graphical construction, pressure angle and undercut checks.
-Flat-faced followers are checked for concavity that they cannot follow.
+Flat-faced followers are checked for concavity that they cannot follow. If a
+program's acceleration jumps, the jerk there is unbounded, and the peaks table
+reads ∞.
+
+Before there is a program, the canvas shows the follower at rest on the base
+circle and marks the dimensions you can set. The cam is drawn once the program
+makes a full turn.
 
 A cam profile can be sent to the Analyzer for contact-force analysis and
 simulation. Cams and gears can share shafts, and one cam can drive several
@@ -277,7 +298,7 @@ Internal gears use analytic flanks and schematic roots. Results include
 operating pressure angle, center distance, clearance, top land, contact
 ratio, interference and the minimum shift to remove undercut. **Run the
 pair** checks sampled tooth outlines for overlap over one tooth pitch.
-Designs export as CSV and SVG.
+Designs export as CSV and PNG.
 
 Simple, compound, planetary and custom trains use a Willis-equation solver,
 with a table for each carrier. The solver reports missing, redundant or
@@ -295,15 +316,24 @@ drawing.
 
 ## Getting started
 
-Choose a tool from the empty workspace or load one of the thirty-five
-example mechanisms. Examples cover linkages, sliders and quick return, gears
-and racks, cams, forces and motion, balancing, joint motors and programmed
-inputs. They include a Jansen walking linkage, a radial engine, a falling
-four-bar, an engine with a gas force and flywheel, rack-and-pinion steering, a
-planetary gear set with a held ring, a suspension on a progressive spring, an
-overhead door on a curved track, a pin in two crossed slots that traces a
-figure eight, a five-bar plotter that draws a rounded square, a two-link arm
-driven at its shoulder and elbow, and a lever raised by a hydraulic cylinder.
+Choose a tool on the start page. Each card has a small drawing of a mechanism the
+tool can make. You can also start from an example: **Worked examples** is on the
+start page and in each tool's "···" menu. Each example has a short description and
+a picture drawn from its own data. Your design stays as it is until you load one.
+
+The Analyzer has thirty-seven examples. They cover linkages, sliders and quick
+return, gears, belts and racks, cams, forces and motion, balancing, joint motors
+and programmed inputs. They include:
+
+- A Jansen walking linkage, a radial engine and a falling four-bar.
+- An engine with a gas force and flywheel, and a suspension on a progressive
+  spring.
+- Rack-and-pinion steering, a planetary gear set with a held ring, a crank driven
+  through a belt, and an arm whose belt keeps its hand level.
+- An overhead door on a curved track, and a pin in two crossed slots that traces a
+  figure eight.
+- A five-bar plotter that draws a rounded square, a two-link arm driven at its
+  shoulder and elbow, and a lever raised by a hydraulic cylinder.
 
 Every tool has undo and redo, and a light or dark theme. The tools also work
 by touch on phones and tablets: drag to pan and pinch to zoom. On a phone,
@@ -313,7 +343,8 @@ The Analyzer has five steps:
 
 1. **Topology:** place joints, connect links or spring-damper elements, and
    choose the ground joints. A pin can ride a slot in one link or in two. Gears,
-   pinions and cams can be placed by clicking, or by typing a center and radius.
+   pinions, pulleys and cams can be placed by clicking, or by typing a center and
+   radius.
 2. **Geometry:** set dimensions and length units. To trace an image,
    calibrate it using two points and a known distance. Gear and cam cards
    open their design tools.
@@ -352,12 +383,13 @@ save a copy that stays.
 
 Plots and simulation runs export as CSV. Joint CSV includes the velocity
 and acceleration components, and measurement CSV includes each reading and
-its rate. To save the Analyzer's current view as a PNG, choose
-**Save mechanism or drawing** in its "···" menu. The Profiler exports
-profile coordinates and, with the follower modeled, its response and the
-vibration spectrum. Gears exports geometry as CSV and SVG. The Analyzer,
-Synthesizer and Profiler also export animated GIFs. Analyzer GIFs can include
-the velocity and acceleration polygon panel.
+its rate. The Profiler exports profile coordinates and, with the follower
+modeled, its response and the vibration spectrum. Gears exports its results.
+
+All four tools save the drawing as a PNG. Choose **Save** or **Export** in the
+"···" menu, then **Drawing (PNG)**. The image shows the current view, without the
+grid. All four tools also export animated GIFs. Analyzer GIFs and PNGs include
+the velocity and acceleration polygon panel when it is open.
 
 ## Feedback
 
@@ -376,4 +408,4 @@ KineMech is released under the [MIT License](LICENSE).
 
 If you use KineMech in research or teaching material, please cite its Zenodo
 DOI: [10.5281/zenodo.21843046](https://doi.org/10.5281/zenodo.21843046).
-[CITATION.cff](CITATION.cff) contains the citation details for version 6.10.0.
+[CITATION.cff](CITATION.cff) contains the citation details for version 7.0.0.
